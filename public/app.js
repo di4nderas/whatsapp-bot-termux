@@ -1,0 +1,865 @@
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  app: null,
+  config: null,
+  bot: null,
+  chats: [],
+  updates: null,
+  lastUpdate: null,
+  activeChat: null,
+  editingRule: null,
+};
+
+const STATUS = {
+  idle: { text: "Sin iniciar", cls: "idle" },
+  connecting: { text: "Conectando…", cls: "warn" },
+  qr: { text: "Escanea el QR", cls: "warn" },
+  pairing: { text: "Esperando código", cls: "warn" },
+  connected: { text: "Conectado", cls: "ok" },
+  reconnecting: { text: "Reconectando…", cls: "warn" },
+  disconnected: { text: "Desconectado", cls: "idle" },
+  logged_out: { text: "Desvinculado", cls: "bad" },
+  failed: { text: "Error", cls: "bad" },
+  conflict: { text: "Conflicto", cls: "bad" },
+};
+
+let toastTimer = null;
+
+function toast(message, type = "") {
+  const element = $("toast");
+  element.textContent = message;
+  element.className = `toast ${type}`;
+  element.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => element.classList.add("hidden"), 4200);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const raw = await response.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = raw;
+  }
+  if (!response.ok) {
+    throw new Error(
+      data && typeof data === "object" ? data.error || `Error ${response.status}` : `Error ${response.status}`,
+    );
+  }
+  return data;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatTime(value) {
+  const number = Number(value);
+  if (!number) return "";
+  const date = new Date(number > 1e12 ? number : number * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const sameDay =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+  return sameDay
+    ? date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" });
+}
+
+function formatClock(iso) {
+  const date = iso ? new Date(iso) : new Date();
+  return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function lines(value) {
+  return String(value ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function statusDescription(bot) {
+  switch (bot.status) {
+    case "idle":
+      return "Vincula tu WhatsApp para empezar.";
+    case "connecting":
+      return "Abriendo la conexión con WhatsApp…";
+    case "qr":
+      return "El QR se renueva solo cada minuto. Escanéalo desde el teléfono.";
+    case "pairing":
+      return "Escribe el código en WhatsApp → Dispositivos vinculados.";
+    case "connected":
+      return `Conectado${bot.me?.number ? ` como ${bot.me.number}` : ""}.`;
+    case "reconnecting":
+      return "Se perdió la conexión; el bot reintenta automáticamente.";
+    case "logged_out":
+      return "La sesión se cerró desde el teléfono. Vuelve a vincular.";
+    case "failed":
+      return "WhatsApp rechazó la conexión. Revisa el registro.";
+    case "conflict":
+      return "La sesión se abrió en otro dispositivo.";
+    case "disconnected":
+      return "El bot está detenido.";
+    default:
+      return bot.status;
+  }
+}
+
+function applyBotState(bot) {
+  state.bot = bot;
+  const info = STATUS[bot.status] || { text: bot.status, cls: "idle" };
+
+  $("statusPill").textContent = info.text;
+  $("statusPill").className = `pill ${info.cls === "idle" ? "" : info.cls}`;
+
+  $("statusBadge").textContent = info.text;
+  $("statusBadge").className = `badge ${info.cls}`;
+
+  $("statusText").textContent = bot.error || statusDescription(bot);
+
+  const account = $("accountLine");
+  if (bot.me && (bot.me.number || bot.me.name)) {
+    account.textContent = [bot.me.number, bot.me.name].filter(Boolean).join(" · ");
+    account.classList.remove("hidden");
+  } else {
+    account.classList.add("hidden");
+  }
+
+  const showQr = Boolean(bot.qr) && bot.status === "qr";
+  $("qrBox").classList.toggle("hidden", !showQr);
+  if (showQr && $("qrImage").src !== bot.qr) {
+    $("qrImage").src = bot.qr;
+  }
+
+  const showPairing = Boolean(bot.pairingCode);
+  $("pairingBox").classList.toggle("hidden", !showPairing);
+  if (showPairing) {
+    $("pairingCode").textContent = bot.pairingCode;
+  }
+
+  const active = ["connecting", "qr", "pairing", "connected", "reconnecting"].includes(bot.status);
+  $("btnConnect").disabled = active;
+  $("btnDisconnect").disabled = !active;
+  $("btnLogout").disabled = !bot.hasSession && bot.status === "idle";
+
+  $("statsGrid").innerHTML = [
+    ["Recibidos", bot.stats?.received ?? 0],
+    ["Enviados", bot.stats?.sent ?? 0],
+    ["Reglas", bot.stats?.ruleReplies ?? 0],
+    ["IA", bot.stats?.aiReplies ?? 0],
+    ["Errores", bot.stats?.errors ?? 0],
+    ["Chats", state.chats.length],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
+    )
+    .join("");
+}
+
+function renderConfig() {
+  const config = state.config;
+  if (!config) return;
+
+  $("autoReplyEnabled").checked = Boolean(config.autoReply?.enabled);
+  $("autoReplyText").value = config.autoReply?.text || "";
+
+  $("replyToDirect").checked = Boolean(config.channel?.replyToDirect);
+  $("replyToGroups").checked = Boolean(config.channel?.replyToGroups);
+  $("groupsRequireMention").checked = Boolean(config.channel?.groupsRequireMention);
+  $("debounceMs").value = config.channel?.debounceMs ?? 1200;
+  $("typingIndicator").checked = Boolean(config.channel?.typingIndicator);
+  $("quietEnabled").checked = Boolean(config.channel?.quietHours?.enabled);
+  $("quietStart").value = config.channel?.quietHours?.start || "23:00";
+  $("quietEnd").value = config.channel?.quietHours?.end || "08:00";
+
+  $("allowedChats").value = (config.access?.allowedChats || []).join("\n");
+  $("blockedChats").value = (config.access?.blockedChats || []).join("\n");
+  $("humanModeChats").value = (config.access?.humanModeChats || []).join("\n");
+
+  $("updatesAutoCheck").checked = config.updates?.autoCheck !== false;
+  $("updatesInterval").value = config.updates?.checkIntervalHours ?? 6;
+
+  $("aiEnabled").checked = Boolean(config.ai?.enabled);
+  $("aiBaseUrl").value = config.ai?.baseUrl || "http://127.0.0.1:11434";
+  $("aiModel").value = config.ai?.model || "qwen3:8b";
+  $("aiSystemPrompt").value = config.ai?.systemPrompt || "";
+  $("aiTemperature").value = config.ai?.temperature ?? 0.6;
+  $("aiMaxTokens").value = config.ai?.maxTokens ?? 220;
+  $("aiContextTokens").value = config.ai?.contextTokens ?? 4096;
+  $("aiContextMessages").value = config.ai?.contextMessages ?? 8;
+  $("aiTimeoutMs").value = config.ai?.timeoutMs ?? 45000;
+  $("aiOnlyWhenNoRule").checked = config.ai?.onlyWhenNoRule !== false;
+
+  renderRules();
+  renderLastUpdate();
+}
+
+function collectAi() {
+  return {
+    ...(state.config?.ai || {}),
+    enabled: $("aiEnabled").checked,
+    baseUrl: $("aiBaseUrl").value.trim() || "http://127.0.0.1:11434",
+    model: $("aiModel").value.trim() || "qwen3:8b",
+    systemPrompt: $("aiSystemPrompt").value,
+    temperature: Number($("aiTemperature").value) || 0,
+    maxTokens: Number($("aiMaxTokens").value) || 220,
+    contextTokens: Number($("aiContextTokens").value) || 4096,
+    contextMessages: Number($("aiContextMessages").value) || 0,
+    timeoutMs: Number($("aiTimeoutMs").value) || 45000,
+    onlyWhenNoRule: $("aiOnlyWhenNoRule").checked,
+  };
+}
+
+function collectConfig() {
+  const base = state.config || {};
+  return {
+    ...base,
+    autoReply: {
+      enabled: $("autoReplyEnabled").checked,
+      text: $("autoReplyText").value,
+    },
+    channel: {
+      ...(base.channel || {}),
+      replyToDirect: $("replyToDirect").checked,
+      replyToGroups: $("replyToGroups").checked,
+      groupsRequireMention: $("groupsRequireMention").checked,
+      debounceMs: Number($("debounceMs").value) || 0,
+      typingIndicator: $("typingIndicator").checked,
+      quietHours: {
+        enabled: $("quietEnabled").checked,
+        start: $("quietStart").value || "23:00",
+        end: $("quietEnd").value || "08:00",
+      },
+    },
+    access: {
+      allowedChats: lines($("allowedChats").value),
+      blockedChats: lines($("blockedChats").value),
+      humanModeChats: lines($("humanModeChats").value),
+    },
+    updates: {
+      autoCheck: $("updatesAutoCheck").checked,
+      checkIntervalHours: Number($("updatesInterval").value) || 6,
+    },
+    ai: collectAi(),
+  };
+}
+
+async function saveConfig(message = "Guardado") {
+  const data = await api("/api/config", {
+    method: "PUT",
+    body: JSON.stringify({ config: collectConfig() }),
+  });
+  state.config = data.config;
+  renderConfig();
+  toast(message, "ok");
+}
+
+function renderRules() {
+  const list = $("ruleList");
+  const rules = state.config?.rules || [];
+  list.innerHTML = "";
+
+  if (!rules.length) {
+    list.innerHTML = '<div class="empty">No hay reglas todavía.</div>';
+    return;
+  }
+
+  for (const rule of rules) {
+    const element = document.createElement("div");
+    element.className = "rule";
+    element.innerHTML = `
+      <label class="check">
+        <input type="checkbox" data-action="toggle" data-id="${escapeHtml(rule.id)}" ${
+          rule.enabled ? "checked" : ""
+        } />
+      </label>
+      <div class="body">
+        <div class="title">${escapeHtml(rule.pattern || "(cualquier mensaje)")}
+          <span class="muted">· ${escapeHtml(rule.match)}</span></div>
+        <div class="preview">${escapeHtml(rule.response)}</div>
+        <div class="preview muted">Prioridad ${escapeHtml(rule.priority)}</div>
+      </div>
+      <div class="actions">
+        <button class="btn small" type="button" data-action="edit" data-id="${escapeHtml(rule.id)}">Editar</button>
+        <button class="btn small danger" type="button" data-action="delete" data-id="${escapeHtml(rule.id)}">Borrar</button>
+      </div>`;
+    list.appendChild(element);
+  }
+}
+
+function resetRuleForm() {
+  state.editingRule = null;
+  $("ruleEditorTitle").textContent = "Nueva regla";
+  $("ruleMatch").value = "contains";
+  $("rulePattern").value = "";
+  $("ruleResponse").value = "";
+  $("rulePriority").value = "100";
+  $("ruleEnabled").checked = true;
+}
+
+function editRule(id) {
+  const rule = (state.config?.rules || []).find((item) => item.id === id);
+  if (!rule) return;
+  state.editingRule = id;
+  $("ruleEditorTitle").textContent = "Editar regla";
+  $("ruleMatch").value = rule.match;
+  $("rulePattern").value = rule.pattern;
+  $("ruleResponse").value = rule.response;
+  $("rulePriority").value = String(rule.priority);
+  $("ruleEnabled").checked = Boolean(rule.enabled);
+  $("ruleEditorCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadChats() {
+  const data = await api("/api/chats");
+  state.chats = data.chats || [];
+  renderChats();
+  if (state.bot) applyBotState(state.bot);
+}
+
+function renderChats() {
+  const list = $("chatList");
+  list.innerHTML = "";
+  if (!state.chats.length) {
+    list.innerHTML =
+      '<div class="empty">Aún no hay conversaciones. Escribe a un número abajo.</div>';
+    return;
+  }
+
+  for (const chat of state.chats) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chat-row";
+    button.innerHTML = `
+      <div class="meta">
+        <strong>${escapeHtml(chat.name || chat.phone || chat.id)}</strong>
+        <small>${escapeHtml(chat.lastMessage || chat.id)}</small>
+      </div>
+      <span class="when">${escapeHtml(formatTime(chat.lastTimestamp))}</span>`;
+    button.addEventListener("click", () => openChat(chat));
+    list.appendChild(button);
+  }
+}
+
+async function openChat(chat) {
+  state.activeChat = chat;
+  $("chatModalName").textContent = chat.name || chat.phone || chat.id;
+  $("chatModalJid").textContent = chat.id;
+  $("chatModal").classList.remove("hidden");
+  await loadMessages();
+}
+
+async function loadMessages() {
+  if (!state.activeChat?.id) return;
+  const data = await api(`/api/chats/${encodeURIComponent(state.activeChat.id)}/messages`);
+  renderMessages(data.messages || []);
+}
+
+function renderMessages(messages) {
+  const box = $("chatMessages");
+  box.innerHTML = "";
+  if (!messages.length) {
+    box.innerHTML = '<div class="empty">Sin mensajes guardados todavía.</div>';
+    return;
+  }
+  for (const message of messages) {
+    const bubble = document.createElement("div");
+    bubble.className = `bubble ${message.fromMe ? "me" : "them"}`;
+    bubble.textContent = message.text || "(sin texto)";
+    const time = document.createElement("time");
+    time.textContent = formatTime(message.timestamp);
+    bubble.appendChild(time);
+    box.appendChild(bubble);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function loadAiStatus() {
+  const badge = $("aiBadge");
+  try {
+    const data = await api("/api/ai/status");
+    if (data.ok) {
+      badge.textContent = `Ollama · ${data.models.length} modelo(s)`;
+      badge.className = "badge ok";
+    } else {
+      badge.textContent = "Ollama no disponible";
+      badge.className = "badge bad";
+    }
+    const datalist = $("aiModels");
+    datalist.innerHTML = "";
+    for (const model of data.models || []) {
+      const option = document.createElement("option");
+      option.value = model.name;
+      datalist.appendChild(option);
+    }
+  } catch {
+    badge.textContent = "Sin conexión";
+    badge.className = "badge bad";
+  }
+}
+
+async function checkUpdates(force = false) {
+  $("updatesInfo").textContent = "Comprobando…";
+  const data = await api(`/api/updates${force ? "?force=1" : ""}`);
+  state.updates = data;
+  renderUpdates(data);
+  return data;
+}
+
+function renderUpdates(data) {
+  const info = $("updatesInfo");
+  const list = $("updatesList");
+  const apply = $("btnApplyUpdates");
+  list.innerHTML = "";
+  apply.disabled = true;
+
+  if (!data) {
+    info.textContent = "—";
+    return;
+  }
+  if (!data.available) {
+    info.textContent = data.message || "Actualizaciones no disponibles.";
+    return;
+  }
+  if (data.error) {
+    info.textContent = `Error: ${data.error}`;
+    return;
+  }
+  if (data.noUpstream) {
+    info.textContent = data.message || "Sin rama remota configurada.";
+    return;
+  }
+  if (!data.behind) {
+    info.textContent = `Al día · rama ${data.branch} · versión ${data.current}${
+      data.dirty ? " · con cambios locales" : ""
+    }`;
+    return;
+  }
+
+  info.textContent = `${data.behind} actualización(es) disponible(s) en ${data.branch} (${data.upstream}).`;
+  for (const commit of data.commits || []) {
+    const element = document.createElement("div");
+    element.className = "commit";
+    element.innerHTML = `<strong>${escapeHtml(commit.subject || "")}</strong><small>${escapeHtml(
+      commit.hash || "",
+    )} · ${escapeHtml(commit.author || "")} · ${escapeHtml(commit.when || "")}</small>`;
+    list.appendChild(element);
+  }
+  apply.disabled = Boolean(data.dirty);
+  if (data.dirty) {
+    info.textContent += " Hay cambios locales sin confirmar: no se puede aplicar.";
+  }
+}
+
+function renderLastUpdate() {
+  const box = $("lastUpdateBox");
+  if (!state.lastUpdate) {
+    box.textContent = "Todavía no se aplicó ninguna actualización.";
+    return;
+  }
+  const date = state.lastUpdate.at ? new Date(state.lastUpdate.at).toLocaleString("es-ES") : "—";
+  box.textContent = `Resultado: ${state.lastUpdate.result || "—"}\nFecha: ${date}\nCommit anterior: ${
+    state.lastUpdate.previous ? state.lastUpdate.previous.slice(0, 7) : "—"
+  }`;
+}
+
+function appendLog(entry) {
+  const box = $("logBox");
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const line = document.createElement("span");
+  line.className = `line ${entry.level || ""}`;
+  line.textContent = `${formatClock(entry.time)} ${String(entry.level || "").toUpperCase()} ${
+    entry.message
+  }`;
+  box.appendChild(line);
+  while (box.childElementCount > 400) box.removeChild(box.firstChild);
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function loadLogs() {
+  const data = await api("/api/logs");
+  const box = $("logBox");
+  box.innerHTML = "";
+  for (const entry of data.logs || []) appendLog(entry);
+  box.scrollTop = box.scrollHeight;
+}
+
+let chatRefreshTimer = null;
+function scheduleChatRefresh() {
+  if (chatRefreshTimer) return;
+  chatRefreshTimer = setTimeout(() => {
+    chatRefreshTimer = null;
+    loadChats().catch(() => {});
+    if (state.activeChat) loadMessages().catch(() => {});
+  }, 500);
+}
+
+function connectEvents() {
+  const source = new EventSource("/api/events");
+  source.addEventListener("state", (event) => {
+    try {
+      applyBotState(JSON.parse(event.data));
+    } catch {
+      /* ignorado */
+    }
+  });
+  source.addEventListener("log", (event) => {
+    try {
+      appendLog(JSON.parse(event.data));
+    } catch {
+      /* ignorado */
+    }
+  });
+  source.addEventListener("chat", scheduleChatRefresh);
+  source.addEventListener("updates", (event) => {
+    try {
+      renderUpdates(JSON.parse(event.data));
+    } catch {
+      /* ignorado */
+    }
+  });
+}
+
+function showTab(name) {
+  for (const view of document.querySelectorAll(".view")) {
+    view.classList.toggle("hidden", view.id !== `view-${name}`);
+  }
+  for (const button of document.querySelectorAll(".bottomnav button")) {
+    button.classList.toggle("active", button.dataset.tab === name);
+  }
+  window.scrollTo({ top: 0, behavior: "instant" });
+
+  if (name === "chats") loadChats().catch((error) => toast(error.message, "error"));
+  if (name === "ia") loadAiStatus();
+  if (name === "actualizaciones") checkUpdates(false).catch(() => {});
+  if (name === "registro") loadLogs().catch(() => {});
+}
+
+function waitForRestart() {
+  toast("Reiniciando el bot…", "ok");
+  const ping = async () => {
+    try {
+      await api("/api/state");
+      location.reload();
+    } catch {
+      setTimeout(ping, 2000);
+    }
+  };
+  setTimeout(ping, 3000);
+}
+
+function bindEvents() {
+  for (const button of document.querySelectorAll(".bottomnav button")) {
+    button.addEventListener("click", () => showTab(button.dataset.tab));
+  }
+  $("statusPill").addEventListener("click", () => showTab("estado"));
+
+  $("btnConnect").addEventListener("click", async () => {
+    try {
+      const data = await api("/api/connect", { method: "POST", body: "{}" });
+      applyBotState(data.bot);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnDisconnect").addEventListener("click", async () => {
+    try {
+      const data = await api("/api/disconnect", { method: "POST", body: "{}" });
+      applyBotState(data.bot);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnLogout").addEventListener("click", async () => {
+    if (!confirm("¿Desvincular WhatsApp de esta tablet? Tendrás que volver a escanear el QR.")) {
+      return;
+    }
+    try {
+      const data = await api("/api/logout", { method: "POST", body: "{}" });
+      applyBotState(data.bot);
+      toast("WhatsApp desvinculado", "ok");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("pairingForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const phone = $("pairingPhone").value.trim();
+    if (!phone) {
+      toast("Escribe el número con código de país", "error");
+      return;
+    }
+    try {
+      const data = await api("/api/pairing", {
+        method: "POST",
+        body: JSON.stringify({ phoneNumber: phone }),
+      });
+      applyBotState(data.bot);
+      toast(`Código: ${data.pairingCode}`, "ok");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnRefreshChats").addEventListener("click", () =>
+    loadChats().catch((error) => toast(error.message, "error")),
+  );
+
+  $("newChatForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const to = $("newChatTo").value.trim();
+    const text = $("newChatText").value.trim();
+    if (!to || !text) {
+      toast("Completa el número y el mensaje", "error");
+      return;
+    }
+    try {
+      const result = await api("/api/messages", {
+        method: "POST",
+        body: JSON.stringify({ to, text }),
+      });
+      $("newChatText").value = "";
+      toast("Mensaje enviado", "ok");
+      await loadChats();
+      openChat({ id: result.jid, name: result.jid });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnCloseChat").addEventListener("click", () => {
+    $("chatModal").classList.add("hidden");
+    state.activeChat = null;
+  });
+
+  $("chatSendForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = $("chatSendText").value.trim();
+    if (!text || !state.activeChat?.id) return;
+    try {
+      await api("/api/messages", {
+        method: "POST",
+        body: JSON.stringify({ to: state.activeChat.id, text }),
+      });
+      $("chatSendText").value = "";
+      await loadMessages();
+      await loadChats();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnNewRule").addEventListener("click", resetRuleForm);
+  $("btnCancelRule").addEventListener("click", resetRuleForm);
+
+  $("ruleForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const rule = {
+      id: state.editingRule || `regla-${Date.now().toString(36)}`,
+      enabled: $("ruleEnabled").checked,
+      match: $("ruleMatch").value,
+      pattern: $("rulePattern").value.trim(),
+      response: $("ruleResponse").value.trim(),
+      priority: Number($("rulePriority").value) || 100,
+    };
+    if (rule.match !== "any" && !rule.pattern) {
+      toast("Escribe el texto o patrón de la regla", "error");
+      return;
+    }
+    if (!rule.response) {
+      toast("Escribe la respuesta de la regla", "error");
+      return;
+    }
+    const rules = [...(state.config.rules || [])];
+    const index = rules.findIndex((item) => item.id === rule.id);
+    if (index >= 0) rules[index] = rule;
+    else rules.push(rule);
+    state.config.rules = rules;
+    try {
+      await saveConfig("Regla guardada");
+      resetRuleForm();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("ruleList").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    const id = button.dataset.id;
+    if (button.dataset.action === "edit") {
+      editRule(id);
+      return;
+    }
+    if (button.dataset.action === "delete") {
+      if (!confirm("¿Borrar esta regla?")) return;
+      state.config.rules = (state.config.rules || []).filter((item) => item.id !== id);
+      try {
+        await saveConfig("Regla borrada");
+        resetRuleForm();
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    }
+  });
+
+  $("ruleList").addEventListener("change", async (event) => {
+    const input = event.target.closest('input[data-action="toggle"]');
+    if (!input) return;
+    const rule = (state.config.rules || []).find((item) => item.id === input.dataset.id);
+    if (!rule) return;
+    rule.enabled = input.checked;
+    try {
+      await saveConfig(rule.enabled ? "Regla activada" : "Regla desactivada");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnRefreshModels").addEventListener("click", loadAiStatus);
+
+  $("btnSaveAi").addEventListener("click", async () => {
+    try {
+      await saveConfig("Configuración de IA guardada");
+      await loadAiStatus();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("aiTestForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const prompt = $("aiTestPrompt").value.trim();
+    if (!prompt) {
+      toast("Escribe una pregunta", "error");
+      return;
+    }
+    const output = $("aiTestResult");
+    output.classList.remove("hidden");
+    output.textContent = "Pensando…";
+    try {
+      const data = await api("/api/ai/test", {
+        method: "POST",
+        body: JSON.stringify({ prompt }),
+      });
+      output.textContent = `${data.text}\n\n— ${data.metrics.tokensPerSecond} tok/s · ${
+        data.metrics.evalCount
+      } tokens · ${data.metrics.totalMs} ms`;
+    } catch (error) {
+      output.textContent = `Error: ${error.message}`;
+    }
+  });
+
+  $("btnSaveSettings").addEventListener("click", async () => {
+    try {
+      await saveConfig("Ajustes guardados");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnResetConfig").addEventListener("click", async () => {
+    if (!confirm("¿Restaurar la configuración por defecto del repositorio?")) return;
+    try {
+      const data = await api("/api/config/reset", { method: "POST", body: "{}" });
+      state.config = data.config;
+      renderConfig();
+      toast("Configuración restaurada", "ok");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnExportConfig").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.config, null, 2)], {
+      type: "application/json",
+    });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "config-bot-whatsapp.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  $("btnCheckUpdates").addEventListener("click", () =>
+    checkUpdates(true).catch((error) => toast(error.message, "error")),
+  );
+
+  $("btnApplyUpdates").addEventListener("click", async () => {
+    if (!confirm("¿Aplicar la actualización? El bot se reiniciará solo.")) return;
+    try {
+      const data = await api("/api/updates/apply", { method: "POST", body: "{}" });
+      toast(data.updated ? "Actualización aplicada" : data.message || "Sin cambios", "ok");
+      if (data.restart) waitForRestart();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnRollback").addEventListener("click", async () => {
+    if (!confirm("¿Restaurar la versión anterior del código?")) return;
+    try {
+      const data = await api("/api/updates/rollback", { method: "POST", body: "{}" });
+      toast(`Restaurada la versión ${data.current}`, "ok");
+      if (data.restart) waitForRestart();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  $("btnClearLogs").addEventListener("click", async () => {
+    try {
+      await api("/api/logs", { method: "DELETE" });
+      $("logBox").innerHTML = "";
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+
+  window.addEventListener("online", () => toast("Conexión restablecida", "ok"));
+  window.addEventListener("offline", () => toast("Sin conexión a internet", "error"));
+}
+
+async function init() {
+  bindEvents();
+  connectEvents();
+
+  try {
+    const data = await api("/api/state");
+    state.app = data.app;
+    state.config = data.config;
+    state.lastUpdate = data.lastUpdate;
+
+    $("appVersion").textContent = `v${data.app.version} · Node ${data.app.node}`;
+    renderConfig();
+    applyBotState(data.bot);
+
+    await loadChats();
+    loadLogs().catch(() => {});
+  } catch (error) {
+    toast(`No se pudo cargar el estado: ${error.message}`, "error");
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+}
+
+init();

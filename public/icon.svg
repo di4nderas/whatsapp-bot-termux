@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Bot WhatsApp">
+  <rect width="512" height="512" rx="112" fill="#0b0f14" />
+  <path
+    d="M256 96c-88 0-160 68-160 152 0 48 24 91 61 119l-13 49 55-27c18 6 37 9 57 9 88 0 160-68 160-152S344 96 256 96z"
+    fill="#25d366"
+  />
+  <circle cx="190" cy="248" r="20" fill="#06210f" />
+  <circle cx="256" cy="248" r="20" fill="#06210f" />
+  <circle cx="322" cy="248" r="20" fill="#06210f" />
+</svg>

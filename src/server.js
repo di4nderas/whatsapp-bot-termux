@@ -1,0 +1,229 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import express from "express";
+import {
+  DATA_DIR,
+  ROOT_DIR,
+  deepMerge,
+  getDefaults,
+  listBackups,
+  loadConfig,
+  normalizeConfig,
+  readBackup,
+  resetConfig,
+  saveConfig,
+} from "./config.js";
+import { lastUpdateInfo } from "./updates.js";
+
+export function createServer({ config, logger, bot, ai, store, updates, onConfigChange }) {
+  const app = express();
+  const clients = new Set();
+  const bootedAt = Date.now();
+  const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
+
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "1mb" }));
+
+  const broadcast = (event, data) => {
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const response of clients) {
+      try {
+        response.write(payload);
+      } catch {
+        clients.delete(response);
+      }
+    }
+  };
+
+  bot.on("state", (snapshot) => broadcast("state", snapshot));
+  bot.on("log", (entry) => broadcast("log", entry));
+  bot.on("chat", (payload) => broadcast("chat", payload));
+  updates.on("checked", (result) => broadcast("updates", result));
+
+  app.get("/api/health", (_request, response) => {
+    response.json({ status: "ok", uptime: Math.floor((Date.now() - bootedAt) / 1000) });
+  });
+
+  app.get("/api/state", (_request, response) => {
+    response.json({
+      app: {
+        name: pkg.name,
+        version: pkg.version,
+        node: process.version,
+        uptime: Math.floor((Date.now() - bootedAt) / 1000),
+        dataDir: DATA_DIR,
+        root: ROOT_DIR,
+      },
+      bot: bot.snapshot(),
+      config: bot.config,
+      updates: updates.lastCheck(),
+      lastUpdate: lastUpdateInfo(),
+    });
+  });
+
+  app.get("/api/events", (request, response) => {
+    response.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    response.write("retry: 3000\n\n");
+    response.write(`event: state\ndata: ${JSON.stringify(bot.snapshot())}\n\n`);
+    clients.add(response);
+
+    const heartbeat = setInterval(() => {
+      try {
+        response.write(": ping\n\n");
+      } catch {
+        clients.delete(response);
+      }
+    }, 25000);
+    heartbeat.unref?.();
+
+    request.on("close", () => {
+      clearInterval(heartbeat);
+      clients.delete(response);
+    });
+  });
+
+  app.get("/api/config", (_request, response) => {
+    response.json({ config: bot.config });
+  });
+
+  app.put("/api/config", async (request, response) => {
+    const defaults = await getDefaults();
+    const normalized = normalizeConfig(request.body?.config ?? request.body, defaults);
+    const saved = await saveConfig(normalized);
+    onConfigChange(saved);
+    response.json({ config: saved });
+  });
+
+  app.post("/api/config/reset", async (_request, response) => {
+    const fresh = await resetConfig();
+    onConfigChange(fresh);
+    response.json({ config: fresh });
+  });
+
+  app.get("/api/backups", async (_request, response) => {
+    response.json({ backups: await listBackups() });
+  });
+
+  app.post("/api/backups/restore", async (request, response) => {
+    const name = String(request.body?.name ?? "");
+    const patch = await readBackup(name);
+    const defaults = await getDefaults();
+    const merged = normalizeConfig(deepMerge(defaults, patch), defaults);
+    const saved = await saveConfig(merged);
+    onConfigChange(saved);
+    response.json({ config: saved });
+  });
+
+  app.post("/api/connect", async (_request, response) => {
+    await bot.connect();
+    response.json({ bot: bot.snapshot() });
+  });
+
+  app.post("/api/pairing", async (request, response) => {
+    const pairingCode = await bot.requestPairingCode(request.body?.phoneNumber);
+    response.json({ pairingCode, bot: bot.snapshot() });
+  });
+
+  app.post("/api/logout", async (_request, response) => {
+    const snapshot = await bot.logout();
+    response.json({ bot: snapshot });
+  });
+
+  app.post("/api/disconnect", async (_request, response) => {
+    const snapshot = await bot.disconnect();
+    response.json({ bot: snapshot });
+  });
+
+  app.get("/api/chats", (_request, response) => {
+    response.json({ chats: store.list() });
+  });
+
+  app.get("/api/chats/:jid/messages", (request, response) => {
+    response.json({ messages: store.messagesFor(request.params.jid) });
+  });
+
+  app.post("/api/messages", async (request, response) => {
+    const result = await bot.sendText(request.body?.to, request.body?.text);
+    response.status(201).json(result);
+  });
+
+  app.get("/api/ai/status", async (_request, response) => {
+    const result = await ai.listModels();
+    response.json({
+      ...result,
+      enabled: Boolean(bot.config.ai?.enabled),
+      model: bot.config.ai?.model || null,
+    });
+  });
+
+  app.post("/api/ai/test", async (request, response) => {
+    const prompt = String(request.body?.prompt ?? "").trim();
+    if (!prompt) throw new TypeError("Escribe una pregunta para probar el modelo");
+    const result = await ai.reply({ text: prompt, history: [] });
+    response.json(result);
+  });
+
+  app.get("/api/updates", async (request, response) => {
+    response.json(await updates.check({ force: request.query.force === "1" }));
+  });
+
+  app.post("/api/updates/apply", async (_request, response) => {
+    const result = await updates.apply();
+    response.json(result);
+    if (result.restart) {
+      setTimeout(() => process.exit(42), 800);
+    }
+  });
+
+  app.post("/api/updates/rollback", async (_request, response) => {
+    const result = await updates.rollback();
+    response.json(result);
+    if (result.restart) {
+      setTimeout(() => process.exit(42), 800);
+    }
+  });
+
+  app.get("/api/logs", (_request, response) => {
+    response.json({ logs: logger.history.slice(-200) });
+  });
+
+  app.delete("/api/logs", (_request, response) => {
+    logger.history.length = 0;
+    response.status(204).end();
+  });
+
+  app.use("/api", (_request, response) => {
+    response.status(404).json({ error: "Ruta no encontrada" });
+  });
+
+  app.use(
+    express.static(path.join(ROOT_DIR, "public"), {
+      extensions: ["html"],
+      etag: true,
+      maxAge: 0,
+    }),
+  );
+
+  app.use((error, _request, response, _next) => {
+    const message = error?.message || "Error interno";
+    const status =
+      error instanceof TypeError
+        ? 400
+        : /no está conectado|not connected/i.test(message)
+          ? 409
+          : /no válido|inválido/i.test(message)
+            ? 400
+            : 500;
+    if (status >= 500) {
+      logger.error(`Petición fallida: ${message}`);
+    }
+    response.status(status).json({ error: message });
+  });
+
+  return { app, broadcast, bootedAt };
+}

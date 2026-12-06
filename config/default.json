@@ -1,0 +1,60 @@
+{
+  "botName": "Asistente",
+  "channel": {
+    "replyToDirect": true,
+    "replyToGroups": false,
+    "groupsRequireMention": true,
+    "debounceMs": 1200,
+    "typingIndicator": true,
+    "quietHours": {
+      "enabled": false,
+      "start": "23:00",
+      "end": "08:00"
+    }
+  },
+  "autoReply": {
+    "enabled": false,
+    "text": "¡Hola! Gracias por escribir. En breve te respondemos."
+  },
+  "rules": [
+    {
+      "id": "saludo",
+      "enabled": true,
+      "match": "contains",
+      "pattern": "hola",
+      "response": "¡Hola {{nombre}}! ¿En qué puedo ayudarte?",
+      "priority": 10
+    },
+    {
+      "id": "horario",
+      "enabled": false,
+      "match": "contains",
+      "pattern": "horario",
+      "response": "Atendemos de lunes a viernes de 9:00 a 18:00.",
+      "priority": 20
+    }
+  ],
+  "ai": {
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:11434",
+    "model": "qwen3:8b",
+    "systemPrompt": "Eres el asistente virtual de este negocio. Responde en español, de forma breve, clara y amable. No inventes datos: si no sabes algo, dilo y ofrece ayuda adicional.",
+    "temperature": 0.6,
+    "maxTokens": 220,
+    "contextTokens": 4096,
+    "contextMessages": 8,
+    "timeoutMs": 45000,
+    "onlyWhenNoRule": true,
+    "disableThinking": true,
+    "keepAlive": "30m"
+  },
+  "access": {
+    "allowedChats": [],
+    "blockedChats": [],
+    "humanModeChats": []
+  },
+  "updates": {
+    "autoCheck": true,
+    "checkIntervalHours": 6
+  }
+}

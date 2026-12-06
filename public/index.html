@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Bot WhatsApp</title>
+    <meta name="theme-color" content="#0b0f14" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">WA</span>
+        <div>
+          <strong>Bot WhatsApp</strong>
+          <small id="appVersion">local</small>
+        </div>
+      </div>
+      <button id="statusPill" class="pill idle">Desconectado</button>
+    </header>
+
+    <main>
+      <section class="view" id="view-estado">
+        <div class="card">
+          <div class="card-head">
+            <h2>Estado</h2>
+            <span id="statusBadge" class="badge">—</span>
+          </div>
+          <p id="statusText" class="muted">Cargando…</p>
+          <p id="accountLine" class="account hidden"></p>
+
+          <div id="qrBox" class="qr-box hidden">
+            <img id="qrImage" alt="Código QR de WhatsApp" />
+            <p class="muted small">
+              WhatsApp → Dispositivos vinculados → Vincular un dispositivo
+            </p>
+          </div>
+
+          <div id="pairingBox" class="pairing hidden">
+            <span class="muted small">Código de vinculación</span>
+            <div id="pairingCode" class="pairing-code">—</div>
+            <p class="muted small">
+              WhatsApp → Dispositivos vinculados → Vincular con número de teléfono
+            </p>
+          </div>
+
+          <div class="row wrap gap" id="connectionActions">
+            <button id="btnConnect" class="btn primary">Conectar</button>
+            <button id="btnDisconnect" class="btn">Desconectar</button>
+            <button id="btnLogout" class="btn danger">Desvincular</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Vincular con código</h2>
+          <p class="muted small">
+            Escribe el número de WhatsApp con código de país, sin + ni espacios.
+          </p>
+          <form id="pairingForm" class="row gap">
+            <input
+              id="pairingPhone"
+              type="tel"
+              inputmode="numeric"
+              placeholder="34600123456"
+              autocomplete="tel"
+            />
+            <button class="btn primary" type="submit">Pedir código</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Resumen</h2>
+          <div class="stats" id="statsGrid"></div>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-chats">
+        <div class="card">
+          <div class="card-head">
+            <h2>Conversaciones</h2>
+            <button id="btnRefreshChats" class="btn small">Actualizar</button>
+          </div>
+          <p class="muted small">
+            Se muestran los chats que el bot ha visto desde que arrancó.
+          </p>
+          <div id="chatList" class="chat-list"></div>
+        </div>
+        <div class="card">
+          <h2>Escribir a un número</h2>
+          <form id="newChatForm" class="stack">
+            <input id="newChatTo" type="tel" placeholder="34600123456 o 123@g.us" />
+            <textarea id="newChatText" rows="3" placeholder="Mensaje…"></textarea>
+            <button class="btn primary" type="submit">Enviar</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-reglas">
+        <div class="card">
+          <div class="card-head">
+            <h2>Reglas</h2>
+            <button id="btnNewRule" class="btn small">Nueva</button>
+          </div>
+          <p class="muted small">
+            Se evalúan por prioridad (menor primero) antes que la IA. Variables:
+            {{nombre}}, {{hora}}, {{fecha}}, {{texto}}.
+          </p>
+          <div id="ruleList" class="rule-list"></div>
+        </div>
+        <div class="card" id="ruleEditorCard">
+          <h2 id="ruleEditorTitle">Nueva regla</h2>
+          <form id="ruleForm" class="stack">
+            <label>
+              Coincidencia
+              <select id="ruleMatch">
+                <option value="contains">Contiene</option>
+                <option value="equals">Es exactamente</option>
+                <option value="startsWith">Empieza por</option>
+                <option value="regex">Expresión regular</option>
+                <option value="any">Cualquier mensaje</option>
+              </select>
+            </label>
+            <label>
+              Texto o patrón
+              <input id="rulePattern" placeholder="precio" />
+            </label>
+            <label>
+              Respuesta
+              <textarea id="ruleResponse" rows="3" placeholder="El precio es…"></textarea>
+            </label>
+            <div class="row gap">
+              <label class="grow">
+                Prioridad
+                <input id="rulePriority" type="number" value="100" min="0" max="9999" />
+              </label>
+              <label class="check">
+                <input id="ruleEnabled" type="checkbox" checked /> Activa
+              </label>
+            </div>
+            <div class="row gap">
+              <button class="btn primary" type="submit">Guardar regla</button>
+              <button class="btn" type="button" id="btnCancelRule">Cancelar</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-ia">
+        <div class="card">
+          <div class="card-head">
+            <h2>IA local (Ollama)</h2>
+            <span id="aiBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            Todo se ejecuta en la tablet. No se envía nada a internet.
+          </p>
+          <label class="check">
+            <input id="aiEnabled" type="checkbox" /> Usar IA cuando ninguna regla coincida
+          </label>
+          <label>
+            Dirección de Ollama
+            <input id="aiBaseUrl" placeholder="http://127.0.0.1:11434" />
+          </label>
+          <label>
+            Modelo
+            <div class="row gap">
+              <input id="aiModel" list="aiModels" placeholder="qwen3:8b" />
+              <button class="btn" type="button" id="btnRefreshModels">Buscar</button>
+            </div>
+            <datalist id="aiModels"></datalist>
+          </label>
+          <label>
+            Instrucciones del asistente
+            <textarea id="aiSystemPrompt" rows="5"></textarea>
+          </label>
+          <div class="grid3">
+            <label>Temperatura <input id="aiTemperature" type="number" min="0" max="2" step="0.1" /></label>
+            <label>Máx. tokens <input id="aiMaxTokens" type="number" min="32" max="2048" step="1" /></label>
+            <label>Contexto <input id="aiContextTokens" type="number" min="512" max="32768" step="512" /></label>
+          </div>
+          <div class="grid3">
+            <label>Historial <input id="aiContextMessages" type="number" min="0" max="40" step="1" /></label>
+            <label>Timeout (ms) <input id="aiTimeoutMs" type="number" min="5000" max="180000" step="1000" /></label>
+            <label class="check">
+              <input id="aiOnlyWhenNoRule" type="checkbox" /> Solo si no hay regla
+            </label>
+          </div>
+          <button id="btnSaveAi" class="btn primary">Guardar IA</button>
+        </div>
+        <div class="card">
+          <h2>Probar el modelo</h2>
+          <form id="aiTestForm" class="stack">
+            <textarea id="aiTestPrompt" rows="2" placeholder="Escribe una pregunta…"></textarea>
+            <button class="btn primary" type="submit">Probar</button>
+          </form>
+          <pre id="aiTestResult" class="output hidden"></pre>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-ajustes">
+        <div class="card">
+          <h2>Respuestas</h2>
+          <label class="check">
+            <input id="autoReplyEnabled" type="checkbox" /> Activar respuesta automática simple
+          </label>
+          <label>
+            Texto de respuesta
+            <textarea id="autoReplyText" rows="3"></textarea>
+          </label>
+          <label class="check">
+            <input id="replyToDirect" type="checkbox" /> Responder en chats directos
+          </label>
+          <label class="check">
+            <input id="replyToGroups" type="checkbox" /> Responder en grupos
+          </label>
+          <label class="check">
+            <input id="groupsRequireMention" type="checkbox" /> En grupos, solo si me mencionan
+          </label>
+        </div>
+        <div class="card">
+          <h2>Comportamiento</h2>
+          <div class="grid2">
+            <label>
+              Espera antes de responder (ms)
+              <input id="debounceMs" type="number" min="0" max="10000" step="100" />
+            </label>
+            <label class="check">
+              <input id="typingIndicator" type="checkbox" /> Mostrar “escribiendo…”
+            </label>
+          </div>
+          <label class="check">
+            <input id="quietEnabled" type="checkbox" /> Horario de silencio
+          </label>
+          <div class="row gap">
+            <label>Desde <input id="quietStart" type="time" /></label>
+            <label>Hasta <input id="quietEnd" type="time" /></label>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Acceso</h2>
+          <p class="muted small">
+            Un número o chat por línea. Si dejas la lista de permitidos vacía, responde a todos.
+          </p>
+          <label>Chats permitidos <textarea id="allowedChats" rows="2"></textarea></label>
+          <label>Chats bloqueados <textarea id="blockedChats" rows="2"></textarea></label>
+          <label>Modo humano (no responde) <textarea id="humanModeChats" rows="2"></textarea></label>
+        </div>
+        <div class="card">
+          <h2>Actualizaciones</h2>
+          <label class="check">
+            <input id="updatesAutoCheck" type="checkbox" /> Comprobar automáticamente
+          </label>
+          <label>Cada cuántas horas <input id="updatesInterval" type="number" min="1" max="168" step="1" /></label>
+        </div>
+        <div class="row gap wrap">
+          <button id="btnSaveSettings" class="btn primary">Guardar ajustes</button>
+          <button id="btnResetConfig" class="btn danger">Restaurar valores por defecto</button>
+          <button id="btnExportConfig" class="btn">Exportar configuración</button>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-actualizaciones">
+        <div class="card">
+          <div class="card-head">
+            <h2>Actualizaciones</h2>
+            <button id="btnCheckUpdates" class="btn small">Comprobar</button>
+          </div>
+          <p class="muted small" id="updatesInfo">—</p>
+          <div id="updatesList" class="commit-list"></div>
+          <div class="row gap wrap">
+            <button id="btnApplyUpdates" class="btn primary" disabled>Aplicar actualización</button>
+            <button id="btnRollback" class="btn danger">Restaurar versión anterior</button>
+          </div>
+          <p class="muted small">
+            Si algo falla, el bot vuelve solo a la versión anterior tras varios intentos.
+          </p>
+        </div>
+        <div class="card">
+          <h2>Última actualización</h2>
+          <pre id="lastUpdateBox" class="output">—</pre>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-registro">
+        <div class="card">
+          <div class="card-head">
+            <h2>Registro</h2>
+            <button id="btnClearLogs" class="btn small">Limpiar</button>
+          </div>
+          <pre id="logBox" class="log"></pre>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottomnav">
+      <button data-tab="estado" class="active">Estado</button>
+      <button data-tab="chats">Chats</button>
+      <button data-tab="reglas">Reglas</button>
+      <button data-tab="ia">IA</button>
+      <button data-tab="ajustes">Ajustes</button>
+      <button data-tab="actualizaciones">Updates</button>
+      <button data-tab="registro">Log</button>
+    </nav>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <div id="chatModal" class="modal hidden">
+      <div class="modal-panel">
+        <div class="modal-head">
+          <div>
+            <strong id="chatModalName">Chat</strong>
+            <small id="chatModalJid" class="muted"></small>
+          </div>
+          <button id="btnCloseChat" class="btn small">Cerrar</button>
+        </div>
+        <div id="chatMessages" class="chat-messages"></div>
+        <form id="chatSendForm" class="row gap chat-send">
+          <input id="chatSendText" placeholder="Escribe un mensaje…" autocomplete="off" />
+          <button class="btn primary" type="submit">Enviar</button>
+        </form>
+      </div>
+    </div>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

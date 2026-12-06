@@ -1,0 +1,354 @@
+# Bot WhatsApp para Termux
+
+Bot de WhatsApp que corre **dentro de una tablet o teléfono Android**, sin PC y sin servidor en la nube. Usa [Baileys](https://github.com/WhiskeySockets/Baileys) para la conexión, una interfaz web local para controlarlo y **Ollama** para IA local.
+
+- Se vincula por **QR** o por **código de teléfono**.
+- La interfaz se abre en el navegador de la propia tablet: `http://127.0.0.1:8080`.
+- Reglas deterministas primero; IA local solo cuando hace falta.
+- Se actualiza con `git pull` desde su propia interfaz, con copia de seguridad y vuelta atrás automática.
+- Todo se guarda en la tablet: credenciales, configuración e historial.
+
+> ⚠️ **Cliente no oficial.** WhatsApp puede restringir o bloquear el número. Usa un número secundario, nunca tu cuenta principal. Algunas cuentas piden *passkey* al vincular y eso no está soportado.
+
+---
+
+## 1. Requisitos
+
+| Cosa | Mínimo | Recomendado |
+|---|---|---|
+| Android | 8 | 12 o superior |
+| Arquitectura | arm64 / x86_64 (64 bits) | arm64 |
+| RAM libre | 1 GB (sin IA) | 4 GB |
+| RAM para IA 8B | — | 8–12 GB |
+| Espacio | 300 MB (sin IA) | 6 GB con modelo 8B |
+| Termux | desde F-Droid | última versión |
+| Node.js | 20 | 22 (LTS de Termux) |
+
+No sirve la versión de Termux de Play Store (está abandonada y `pkg` falla). Instálalo desde **F-Droid**.
+
+---
+
+## 2. Instalación en la tablet (una sola vez)
+
+### 2.1. Preparar Android
+
+1. Ajustes → Seguridad → **Instalar apps desconocidas** → permitir para el navegador o el gestor de archivos.
+2. Instala **F-Droid** desde <https://f-droid.org>.
+3. Desde F-Droid instala:
+   - **Termux**
+   - **Termux:Boot** (arranque automático tras reiniciar)
+   - Opcional: **Termux:Widget** (atajo en la pantalla de inicio)
+
+Abre Termux una vez y espera a que termine su instalación inicial.
+
+### 2.2. Llevar el proyecto a la tablet
+
+Tienes dos opciones.
+
+**A. Desde un repositorio git (recomendado, permite actualizaciones):**
+
+```bash
+pkg install -y git
+git clone https://github.com/TU_USUARIO/TU_REPO.git ~/whatsapp-bot
+cd ~/whatsapp-bot
+```
+
+Si el repositorio es privado, configura antes una clave o token. Para solo leer (lo normal), usa una *deploy key* de solo lectura.
+
+**B. Copiando la carpeta (o el ZIP `whatsapp-bot-termux.zip`):**
+
+1. Pasa la carpeta `whatsapp-bot/` a la tablet (Google Drive, USB, etc.). Si usas el ZIP, descomprímelo en Descargas.
+2. En Termux:
+
+```bash
+termux-setup-storage
+cp -r ~/storage/downloads/whatsapp-bot ~/whatsapp-bot
+cd ~/whatsapp-bot
+```
+
+Sin repositorio git, el bot funciona igual, pero el botón de actualizaciones no tendrá de dónde descargar.
+
+### 2.3. Ejecutar el instalador
+
+```bash
+bash install.sh
+```
+
+El script:
+
+- instala Node.js LTS y git;
+- instala las dependencias **sin módulos nativos** (importante en Android);
+- pregunta si quieres instalar Ollama + Qwen3 8B;
+- crea el arranque automático y el atajo;
+- arranca Ollama (si está instalado) y el bot, y abre la interfaz.
+
+Opciones sin preguntas:
+
+```bash
+bash install.sh --ai      # instala también Ollama y el modelo
+bash install.sh --no-ai   # solo el bot
+```
+
+### 2.4. Ajustes de Android para que no lo mate
+
+1. Ajustes → Apps → **Termux** → Batería → **Sin restricciones**.
+2. Opciones de desarrollador → **Mantener activa la pantalla mientras está cargando**.
+3. Si la tablet tiene **carga bypass** (la Legion Tab la tiene), actívala: así puede estar enchufada 24/7 sin degradar la batería.
+4. Instala **Termux:Boot** y ábrelo una vez para que el arranque automático funcione.
+
+---
+
+## 3. Primer uso
+
+1. Abre `http://127.0.0.1:8080` (el instalador lo abre solo).
+2. Pestaña **Estado** → **Conectar**.
+3. Elige:
+   - **QR:** escanéalo desde el teléfono en WhatsApp → Dispositivos vinculados.
+   - **Código:** escribe el número con código de país en «Vincular con código» y pulsa «Pedir código». Introduce el código de 8 caracteres en WhatsApp.
+4. Cuando el estado pase a **Conectado**, configura:
+   - **Reglas:** respuestas por palabra clave.
+   - **IA:** activar Ollama, modelo y prompt.
+   - **Ajustes:** auto-respuesta, grupos, horario, listas de acceso.
+
+La app se puede instalar en la pantalla de inicio: en Chrome, menú → **Añadir a pantalla de inicio**. Queda con icono y pantalla completa.
+
+---
+
+## 4. IA local con Ollama
+
+### 4.1. Instalación
+
+El instalador puede hacerlo, o a mano:
+
+```bash
+pkg install -y ollama
+ollama serve &
+ollama pull qwen3:8b
+```
+
+Ollama escucha en `http://127.0.0.1:11434` y **no se expone a la red**.
+
+### 4.2. Modelos según RAM
+
+| RAM de la tablet | Modelo | Peso | Velocidad esperada |
+|---|---|---|---|
+| 12 GB | **qwen3:8b** (Q4) | ~5 GB | 6–12 tok/s |
+| 12 GB, más rápido | qwen3:4b | ~2,5 GB | 15–25 tok/s |
+| 8 GB | qwen3:4b | ~2,5 GB | 10–20 tok/s |
+| 6 GB | qwen3:1.7b | ~1,3 GB | 20–35 tok/s |
+
+Recomendado para la Legion Tab (12 GB): **qwen3:8b**. Una respuesta de 100 tokens tarda unos 8–15 s; el bot muestra «escribiendo…» mientras tanto.
+
+### 4.3. Ajustes útiles de Ollama
+
+En Termux:
+
+```bash
+export OLLAMA_HOST=127.0.0.1:11434
+export OLLAMA_KEEP_ALIVE=30m   # mantiene el modelo cargado 30 min
+```
+
+El bot ya envía `keep_alive` y desactiva el modo «pensamiento» de Qwen3 para responder más rápido. Se puede cambiar en `config/default.json` (`disableThinking`, `keepAlive`).
+
+### 4.4. Cómo decide responder
+
+```
+mensaje entra
+  ├─ ¿chat permitido y no bloqueado?      → si no, ignora
+  ├─ ¿grupo y no está activado?           → si no, ignora
+  ├─ ¿horario de silencio?                → si sí, ignora
+  ├─ regla que coincide                   → responde la regla (rápido y gratis)
+  ├─ si no, ¿IA activada?                 → Ollama local
+  ├─ si la IA falla, ¿auto-respuesta?     → texto fijo
+  └─ si nada                            → no responde
+```
+
+---
+
+## 5. Actualizaciones desde la interfaz
+
+### 5.1. Cómo funciona
+
+La tablet tiene el código en un repositorio git. La pestaña **Updates**:
+
+1. Ejecuta `git fetch` y muestra cuántos commits hay por detrás.
+2. Al pulsar **Aplicar actualización**:
+   - comprueba que no haya cambios locales sin confirmar;
+   - guarda el commit actual;
+   - hace `git pull --ff-only`;
+   - ejecuta `npm install` si cambiaron las dependencias;
+   - reinicia el bot (código de salida 42, el supervisor lo relanza);
+   - si el bot no arranca bien 3 veces, **vuelve solo al commit anterior**.
+3. También hay un botón **Restaurar versión anterior**.
+
+### 5.2. Editar el bot y publicar cambios
+
+Puedes editar desde el **navegador de la tablet** (GitHub web), desde la app de GitHub o desde Termux:
+
+```bash
+cd ~/whatsapp-bot
+# editar archivos...
+git add -A
+git commit -m "Cambio en las respuestas"
+git push
+```
+
+Después, en la tablet: **Updates → Comprobar → Aplicar**.
+
+### 5.3. Seguridad del repositorio
+
+- Hazlo **privado**: contiene tu lógica y configuración por defecto.
+- La tablet solo necesita **lectura** (`git pull`). Usa una *deploy key* de solo lectura.
+- Para publicar cambios, usa tu cuenta desde el navegador o una clave con escritura en tu PC.
+
+### 5.4. Si no usas git
+
+El bot funciona igual. La pestaña Updates dirá que no hay repositorio. Para actualizar, copia la carpeta nueva encima y reinicia:
+
+```bash
+bash start.sh
+```
+
+---
+
+## 6. Personalizar el comportamiento
+
+Hay tres niveles, de más fácil a más profundo:
+
+| Nivel | Dónde | Qué cambia |
+|---|---|---|
+| **Formularios** | Pestañas Reglas, IA, Ajustes | Respuestas, palabras clave, prompt, horarios, acceso |
+| **`config/default.json`** | Repositorio | Valores por defecto que se aplican al restaurar |
+| **Código** | `src/`, `public/` | Lógica nueva, pantallas nuevas, integraciones |
+
+Los cambios hechos en la interfaz se guardan en `data/config.json` como **diferencias** sobre `config/default.json`. Así, si el repositorio añade una regla o cambia un prompt por defecto, tu configuración local no se pisa.
+
+Botón **Restaurar valores por defecto** en Ajustes: borra tus diferencias y vuelve a lo que diga el repositorio.
+
+Variables disponibles en reglas y auto-respuesta: `{{nombre}}`, `{{hora}}`, `{{fecha}}`, `{{texto}}`.
+
+---
+
+## 7. Estructura del proyecto
+
+```
+termux/
+├── config/default.json      Valores por defecto (versionados)
+├── data/                    Datos locales (ignorados por git)
+│   ├── auth/                Credenciales de Baileys
+│   ├── chats.json           Historial visto por el bot
+│   ├── config.json          Tus cambios de configuración
+│   └── backups/             Copias de config.json
+├── public/                  Interfaz web (HTML/CSS/JS)
+├── scripts/
+│   ├── supervisor.sh        Mantiene el bot vivo y lo reinicia
+│   ├── launch.sh            Arranque en segundo plano + abrir la interfaz
+│   ├── common.sh            Utilidades de arranque y pidfile
+│   └── check.mjs            Comprobación de sintaxis (npm run check)
+├── src/
+│   ├── index.js             Arranque
+│   ├── server.js            API + SSE + archivos estáticos
+│   ├── whatsapp.js          Baileys: QR, pairing, mensajes, reconexión
+│   ├── ai.js                Cliente de Ollama
+│   ├── rules.js             Motor de reglas
+│   ├── chat-store.js        Historial local
+│   ├── config.js            Carga, guardado y validación
+│   ├── updates.js           git pull, rollback y guardia de arranque
+│   └── logger.js            Registro en memoria y consola
+├── install.sh               Instalación en Termux
+├── start.sh                 Arranque manual
+└── package.json
+```
+
+---
+
+## 8. Comandos útiles
+
+```bash
+# arrancar en segundo plano y abrir la interfaz
+cd ~/whatsapp-bot && bash scripts/launch.sh
+
+# arrancar en primer plano (el registro sale en la terminal)
+cd ~/whatsapp-bot && bash start.sh
+
+# ver el registro
+tail -f ~/whatsapp-bot/data/bot.log
+
+# comprobar que responde
+curl http://127.0.0.1:8080/api/health
+
+# estado de Ollama
+curl http://127.0.0.1:11434/api/tags
+
+# actualizar a mano
+cd ~/whatsapp-bot && git pull && npm install --omit=dev --omit=peer --omit=optional
+
+# comprobar la sintaxis de todo el código
+cd ~/whatsapp-bot && npm run check
+
+# parar el bot (el supervisor cierra también Node)
+kill "$(cat ~/whatsapp-bot/data/bot.pid)"
+```
+
+---
+
+## 9. Solución de problemas
+
+**El bot se cae al rato o al cerrar Termux.**
+Activa el wakelock (`termux-wake-lock`, lo hace el arranque), quita la optimización de batería a Termux y, en Android 12+, desactiva el *phantom process killer*. Sin PC se puede hacer con depuración inalámbrica y `android-tools` en Termux; si no, con ADB desde un PC una vez:
+
+```bash
+adb shell settings put global settings_enable_monitor_phantom_procs false
+adb shell device_config put activity_manager max_phantom_processes 2147483647
+```
+
+**El QR no aparece.**
+Espera unos segundos; el QR se renueva solo. Si el estado es «Error», mira la pestaña Log. Comprueba la hora del sistema: una hora muy desviada rompe el protocolo.
+
+**El código de vinculación no se genera.**
+El número debe llevar código de país y solo dígitos. Si WhatsApp pide *passkey*, este método no sirve: usa el QR.
+
+**Ollama no responde / la IA tarda.**
+Comprueba `curl http://127.0.0.1:11434/api/tags`. Si el modelo no está, `ollama pull qwen3:8b`. En CPU el *prompt processing* es lento: baja el contexto a 2048 y el historial a 4 mensajes. Deja el modelo cargado con `OLLAMA_KEEP_ALIVE=30m`.
+
+**La tablet se calienta o va lenta.**
+Baja a `qwen3:4b`, reduce `maxTokens` y `contextTokens`, o desactiva la IA y usa solo reglas.
+
+**La actualización falla.**
+Suele ser por cambios locales sin confirmar. En Termux:
+
+```bash
+cd ~/whatsapp-bot
+git status
+git stash        # guarda tus cambios
+```
+
+Y vuelve a intentarlo. Si el bot no arranca tras actualizar, el supervisor restaura la versión anterior tras 3 intentos; también puedes usar **Restaurar versión anterior**.
+
+**Quiero empezar de cero con WhatsApp.**
+Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
+
+---
+
+## 10. Límites y riesgos
+
+- **Cliente no oficial:** riesgo real de restricción. Número secundario, volumen bajo, sin envíos masivos.
+- **Passkey:** algunas cuentas la exigen al vincular; ni Baileys ni whatsapp-web.js la soportan.
+- **Android puede matar el proceso** aunque haya wakelock. Es la parte más frágil de esta arquitectura. Por eso existen el supervisor y Termux:Boot.
+- **Historial:** el bot solo ve los mensajes que llegan mientras está conectado. No descarga el historial completo de WhatsApp.
+- **IA local:** calidad y velocidad dependen del modelo y del hardware. No es comparable a un modelo grande en la nube.
+- **Google Play** rechaza apps que automatizan WhatsApp. Distribución por APK/sideload o F-Droid.
+- Si el uso es comercial o regulado, la vía correcta es la **Cloud API oficial de Meta** (sin QR y con plantillas aprobadas).
+
+---
+
+## 11. Ideas para ampliar
+
+- Webhook a un CRM o Google Sheets.
+- Respuestas con imágenes o PDF.
+- Panel de métricas por día.
+- Múltiples números (varias sesiones).
+- Modo «solo responder a contactos guardados».
+- Resumen diario por Telegram.
+
+El código está separado por módulos para que cada cosa se pueda cambiar sin tocar las demás.
