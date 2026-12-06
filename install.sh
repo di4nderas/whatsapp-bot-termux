@@ -23,8 +23,8 @@ info() { printf '\n\033[1;32m== %s ==\033[0m\n' "$1"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$1"; }
 
 if command -v pkg >/dev/null 2>&1; then
-  info "Actualizando la lista de paquetes de Termux"
-  pkg update -y
+  info "Actualizando Termux (necesario para que Node.js funcione)"
+  pkg upgrade -y
 
   info "Instalando Node.js (LTS), git y herramientas"
   pkg install -y nodejs-lts git
