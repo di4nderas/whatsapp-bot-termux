@@ -101,11 +101,10 @@ bash install.sh --no-ai   # solo el bot
 ## 3. Primer uso
 
 1. Abre `http://127.0.0.1:8080` (el instalador lo abre solo).
-2. Pestaña **Estado** → **Conectar**.
-3. Elige:
-   - **QR:** escanéalo desde el teléfono en WhatsApp → Dispositivos vinculados.
-   - **Código:** escribe el número con código de país en «Vincular con código» y pulsa «Pedir código». Introduce el código de 8 caracteres en WhatsApp.
-4. Cuando el estado pase a **Conectado**, configura:
+2. Pestaña **Estado**: elige **Vincular con QR** o **Vincular con código**.
+   - **QR:** en el teléfono abre WhatsApp → **Dispositivos vinculados** → **Vincular un dispositivo** y escanea el QR de la tablet.
+   - **Código:** escribe el número **del teléfono** con código de país, sin `+`, sin espacios y **sin el 0 inicial** (Venezuela: `0414…` se escribe `58414…`). Pulsa **Pedir código**. Después, en ese teléfono: WhatsApp → **Dispositivos vinculados** → **Vincular un dispositivo** → abajo **Vincular con número de teléfono** → escribe el código de 8 caracteres que muestra la tablet. El código se introduce en el teléfono, nunca en la tablet, y caduca en unos 60 segundos.
+3. Cuando el estado pase a **Conectado**, configura:
    - **Reglas:** respuestas por palabra clave.
    - **IA:** activar Ollama, modelo y prompt.
    - **Ajustes:** auto-respuesta, grupos, horario, listas de acceso.
@@ -305,8 +304,8 @@ adb shell device_config put activity_manager max_phantom_processes 2147483647
 **El QR no aparece.**
 Espera unos segundos; el QR se renueva solo. Si el estado es «Error», mira la pestaña Log. Comprueba la hora del sistema: una hora muy desviada rompe el protocolo.
 
-**El código de vinculación no se genera.**
-El número debe llevar código de país y solo dígitos. Si WhatsApp pide *passkey*, este método no sirve: usa el QR.
+**El código de vinculación no se genera o WhatsApp dice «no se pudo vincular».**
+El número debe ser el del teléfono que tiene WhatsApp, con código de país, solo dígitos y **sin el 0 inicial**. Comprueba también que escribes el código en el teléfono (no en la tablet) y antes de que caduque (60 s). Si el teléfono dice «No se pudo vincular», revisa que no tengas ya 4 dispositivos vinculados y que WhatsApp esté actualizado. Si la cuenta exige *passkey*, este método no sirve: usa el QR.
 
 **Ollama no responde / la IA tarda.**
 Comprueba `curl http://127.0.0.1:11434/api/tags`. Si el modelo no está, `ollama pull qwen3:8b`. En CPU el *prompt processing* es lento: baja el contexto a 2048 y el historial a 4 mensajes. Deja el modelo cargado con `OLLAMA_KEEP_ALIVE=30m`.

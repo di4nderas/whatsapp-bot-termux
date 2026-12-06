@@ -124,6 +124,11 @@ export function createServer({ config, logger, bot, ai, store, updates, onConfig
     response.json({ bot: bot.snapshot() });
   });
 
+  app.post("/api/qr", async (_request, response) => {
+    await bot.restartForQr();
+    response.json({ bot: bot.snapshot() });
+  });
+
   app.post("/api/pairing", async (request, response) => {
     const pairingCode = await bot.requestPairingCode(request.body?.phoneNumber);
     response.json({ pairingCode, bot: bot.snapshot() });

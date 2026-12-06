@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import makeWASocket, {
   Browsers,
@@ -89,17 +89,6 @@ function extractText(message) {
   ).trim();
 }
 
-function withTimeout(promise, ms, message) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message || "Tiempo de espera agotado")), ms);
-      timer.unref?.();
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
 function matchesList(list, jid) {
   if (!Array.isArray(list) || list.length === 0) return false;
   const bare = bareJid(jid);
@@ -146,6 +135,11 @@ export class WhatsAppBot extends EventEmitter {
     this.status = "idle";
     this.qr = null;
     this.pairingCode = null;
+    this.pendingPairingPhone = null;
+    this.pairingRequested = false;
+    this.pairingError = null;
+    this.pairingPhone = null;
+    this.pairingTimer = null;
     this.me = null;
     this.error = null;
     this.startedAt = null;
@@ -172,7 +166,45 @@ export class WhatsAppBot extends EventEmitter {
   }
 
   hasSession() {
-    return existsSync(path.join(this.authDir, "creds.json"));
+    // Solo hay sesión real si WhatsApp confirmó la vinculación (`account`).
+    // Un intento de código a medias deja creds.json pero sin `account`.
+    const credsPath = path.join(this.authDir, "creds.json");
+    if (!existsSync(credsPath)) return false;
+    try {
+      return Boolean(JSON.parse(readFileSync(credsPath, "utf8")).account);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Si un intento de vinculación por código se quedó a medias, Baileys deja
+   * `me` (el número) dentro de creds.json pero sin `account`. En el siguiente
+   * arranque intentaría iniciar sesión en vez de registrarse, y ya no saldría
+   * ni QR ni código. Esto limpia ese estado roto antes de conectar.
+   */
+  clearPairingTimer() {
+    if (this.pairingTimer) {
+      clearTimeout(this.pairingTimer);
+      this.pairingTimer = null;
+    }
+  }
+
+  async healInterruptedPairing() {
+    const credsPath = path.join(this.authDir, "creds.json");
+    try {
+      const creds = JSON.parse(await readFile(credsPath, "utf8"));
+      if (!creds.me || creds.account) return;
+      delete creds.me;
+      delete creds.pairingCode;
+      creds.registered = false;
+      await writeFile(credsPath, JSON.stringify(creds));
+      this.logger.warn("Se limpió un intento de vinculación incompleto");
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        this.logger.warn(`No se pudo revisar la sesión guardada: ${error.message}`);
+      }
+    }
   }
 
   snapshot() {
@@ -180,6 +212,8 @@ export class WhatsAppBot extends EventEmitter {
       status: this.status,
       qr: this.qr,
       pairingCode: this.pairingCode,
+      pairingError: this.pairingError,
+      pairingPhone: this.pairingPhone,
       me: this.me
         ? {
             id: this.me.id || null,
@@ -224,11 +258,15 @@ export class WhatsAppBot extends EventEmitter {
     this.error = null;
     this.qr = null;
     this.pairingCode = null;
+    this.pairingRequested = false;
+    this.pairingError = null;
+    this.pairingPhone = null;
     this.emitState();
 
     this.connectPromise = (async () => {
       try {
         await mkdir(this.authDir, { recursive: true });
+        await this.healInterruptedPairing();
         const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
 
         let version;
@@ -256,22 +294,35 @@ export class WhatsAppBot extends EventEmitter {
 
         const socket = makeWASocket(socketConfig);
         this.socket = socket;
+        // Ignora eventos de sockets viejos (por ejemplo, al reiniciar para
+        // pasar de código a QR). Sin esto, un cierre tardío puede pisar la
+        // conexión nueva.
+        const isCurrent = () => this.socket === socket;
 
         socket.ev.on("creds.update", () => {
+          if (!isCurrent()) return;
           saveCreds().catch((error) =>
             this.logger.warn(`No se pudieron guardar las credenciales: ${error.message}`),
           );
         });
-        socket.ev.on("connection.update", (update) => this.onConnectionUpdate(update));
-        socket.ev.on("messages.upsert", (event) => this.onMessagesUpsert(event));
+        socket.ev.on("connection.update", (update) => {
+          if (isCurrent()) this.onConnectionUpdate(update);
+        });
+        socket.ev.on("messages.upsert", (event) => {
+          if (isCurrent()) this.onMessagesUpsert(event);
+        });
         socket.ev.on("contacts.upsert", (list) => {
+          if (!isCurrent()) return;
           for (const contact of list || []) this.chatStore.setContact(contact);
         });
         socket.ev.on("contacts.update", (list) => {
+          if (!isCurrent()) return;
           for (const contact of list || []) this.chatStore.setContact(contact);
         });
         for (const eventName of ["chats.upsert", "chats.update", "groups.upsert", "groups.update"]) {
-          socket.ev.on(eventName, (list) => this.onChats(list));
+          socket.ev.on(eventName, (list) => {
+            if (isCurrent()) this.onChats(list);
+          });
         }
 
         this.logger.info("Conectando con WhatsApp...");
@@ -295,32 +346,169 @@ export class WhatsAppBot extends EventEmitter {
   async requestPairingCode(phoneNumber) {
     const digits = normalizePhone(phoneNumber);
 
-    if (!this.socket || CLOSED_STATES.includes(this.status)) {
-      await this.connect();
-    }
-    const socket = this.socket;
-    if (!socket) throw new Error("No se pudo iniciar la conexión con WhatsApp");
-
-    try {
-      await withTimeout(
-        socket.waitForSocketOpen(),
-        30000,
-        "WhatsApp no abrió la conexión a tiempo",
+    if (digits.startsWith("0")) {
+      throw new TypeError(
+        "Quita el 0 inicial y usa el código de país. Ejemplo: 584141234567",
       );
-    } catch (error) {
-      throw new Error(`No se pudo preparar el código: ${error.message}`);
     }
 
-    this.pairingCode = await socket.requestPairingCode(digits);
-    this.status = "pairing";
+    if (this.status === "connected") {
+      throw new Error(
+        "Ya hay una sesión conectada. Desvincúlala antes de vincular otro número.",
+      );
+    }
+
+    // Si ya se mostró un código, empezamos de cero para que WhatsApp emita
+    // uno nuevo. Si la conexión está a medio abrir, la reutilizamos y solo
+    // esperamos al QR interno, que es la señal de que ya se puede pedir.
+    const active = this.socket && !CLOSED_STATES.includes(this.status);
+    if (active && (this.pairingCode || this.status === "pairing")) {
+      await this.disconnect();
+    }
+
+    this.pendingPairingPhone = digits;
+    this.pairingCode = null;
+    this.pairingRequested = false;
+    this.pairingError = null;
     this.error = null;
-    this.logger.info(`Código de vinculación generado para +${digits}`);
     this.emitState();
-    return this.pairingCode;
+
+    if (!this.socket || CLOSED_STATES.includes(this.status)) {
+      try {
+        await this.connect();
+      } catch (error) {
+        this.pendingPairingPhone = null;
+        throw error;
+      }
+    }
+
+    // Si el QR llegó muy rápido, pedimos el código sin esperar al evento.
+    if (this.qr && !this.pairingRequested) {
+      return this.performPairingRequest(digits);
+    }
+
+    return this.waitForPairingCode();
+  }
+
+  async performPairingRequest(digits) {
+    const socket = this.socket;
+    if (!socket) {
+      this.pairingError = "La conexión con WhatsApp no está lista";
+      throw new Error(this.pairingError);
+    }
+    if (this.pairingRequested) {
+      if (this.pairingCode) return this.pairingCode;
+      // Otra llamada ya está generando el código: esperamos a que termine.
+      return this.waitForPairingCode();
+    }
+
+    this.pairingRequested = true;
+    try {
+      const code = await socket.requestPairingCode(digits);
+      this.pairingCode = code;
+      this.qr = null;
+      this.pairingPhone = digits;
+      this.pendingPairingPhone = null;
+      this.pairingError = null;
+      this.status = "pairing";
+      this.error = null;
+      this.logger.info(`Código de vinculación generado para +${digits}`);
+
+      // El código de WhatsApp caduca en ~60 s. Si nadie lo usa, lo retiramos
+      // para que la interfaz no se quede esperando para siempre.
+      this.clearPairingTimer();
+      this.pairingTimer = setTimeout(() => {
+        if (this.status !== "pairing" || this.pairingCode !== code) return;
+        this.pairingCode = null;
+        this.pairingPhone = null;
+        this.pairingRequested = false;
+        this.pairingError = "El código caducó. Pide uno nuevo o usa el QR.";
+        this.pairingTimer = null;
+        this.logger.warn("El código de vinculación caducó");
+        this.emitState();
+      }, 65000);
+      this.pairingTimer.unref?.();
+
+      this.emitState();
+      return code;
+    } catch (error) {
+      this.pairingRequested = false;
+      this.pendingPairingPhone = null;
+      this.pairingCode = null;
+      this.pairingPhone = null;
+      this.pairingError = `WhatsApp no generó el código: ${error.message}`;
+      this.logger.warn(this.pairingError);
+      this.emitState();
+      throw new Error(this.pairingError);
+    }
+  }
+
+  waitForPairingCode(timeoutMs = 45000) {
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + timeoutMs;
+      const timer = setInterval(() => {
+        if (this.pairingCode) {
+          clearInterval(timer);
+          resolve(this.pairingCode);
+          return;
+        }
+        if (this.pairingError) {
+          clearInterval(timer);
+          reject(new Error(this.pairingError));
+          return;
+        }
+        if (this.status === "connected") {
+          clearInterval(timer);
+          reject(
+            new Error(
+              "La sesión ya está vinculada. Usa “Desvincular” antes de vincular otro número.",
+            ),
+          );
+          return;
+        }
+        if (["logged_out", "failed", "conflict"].includes(this.status)) {
+          clearInterval(timer);
+          reject(new Error(this.error || "WhatsApp rechazó la conexión"));
+          return;
+        }
+        if (Date.now() > deadline) {
+          clearInterval(timer);
+          reject(new Error("WhatsApp no generó el código a tiempo. Prueba con el QR."));
+        }
+      }, 250);
+      timer.unref?.();
+    });
+  }
+
+  async restartForQr() {
+    if (this.status === "connected") {
+      throw new Error("Ya hay una sesión conectada");
+    }
+    this.clearPairingTimer();
+    this.pendingPairingPhone = null;
+    this.pairingRequested = false;
+    this.pairingCode = null;
+    this.pairingError = null;
+    this.pairingPhone = null;
+    if (this.socket) await this.disconnect();
+    return this.connect();
   }
 
   onConnectionUpdate(update) {
     if (update.qr) {
+      // Baileys dispara el QR también en modo código. Es la señal de que el
+      // socket ya está listo para pedir el código de vinculación.
+      if (this.pendingPairingPhone && !this.pairingRequested) {
+        const digits = this.pendingPairingPhone;
+        this.performPairingRequest(digits).catch((error) => {
+          this.logger.warn(`No se pudo generar el código: ${error.message}`);
+        });
+      }
+
+      if (this.pendingPairingPhone || this.pairingRequested) {
+        return;
+      }
+
       QRCode.toDataURL(update.qr, {
         width: 380,
         margin: 1,
@@ -329,7 +517,7 @@ export class WhatsAppBot extends EventEmitter {
       })
         .then((dataUrl) => {
           this.qr = dataUrl;
-          if (this.status !== "pairing" && this.status !== "connected") {
+          if (this.status !== "connected") {
             this.status = "qr";
           }
           this.emitState();
@@ -338,10 +526,15 @@ export class WhatsAppBot extends EventEmitter {
     }
 
     if (update.connection === "open") {
+      this.clearPairingTimer();
       this.status = "connected";
       this.me = this.socket?.user || this.socket?.authState?.creds?.me || null;
       this.qr = null;
       this.pairingCode = null;
+      this.pendingPairingPhone = null;
+      this.pairingRequested = false;
+      this.pairingError = null;
+      this.pairingPhone = null;
       this.error = null;
       this.startedAt = this.startedAt || Date.now();
       this.reconnectAttempt = 0;
@@ -415,6 +608,7 @@ export class WhatsAppBot extends EventEmitter {
   }
 
   async logout() {
+    this.clearPairingTimer();
     this.stopped = true;
     this.loggingOut = true;
     if (this.reconnectTimer) {
@@ -440,6 +634,10 @@ export class WhatsAppBot extends EventEmitter {
     this.me = null;
     this.qr = null;
     this.pairingCode = null;
+    this.pendingPairingPhone = null;
+    this.pairingRequested = false;
+    this.pairingError = null;
+    this.pairingPhone = null;
     this.error = null;
     this.startedAt = null;
     this.logger.info("Sesión de WhatsApp desvinculada");
@@ -448,6 +646,7 @@ export class WhatsAppBot extends EventEmitter {
   }
 
   async disconnect() {
+    this.clearPairingTimer();
     this.stopped = true;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -458,6 +657,10 @@ export class WhatsAppBot extends EventEmitter {
     this.status = "disconnected";
     this.qr = null;
     this.pairingCode = null;
+    this.pendingPairingPhone = null;
+    this.pairingRequested = false;
+    this.pairingError = null;
+    this.pairingPhone = null;
 
     try {
       await socket?.end(undefined);

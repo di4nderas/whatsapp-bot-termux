@@ -32,6 +32,11 @@
           <p id="statusText" class="muted">Cargando…</p>
           <p id="accountLine" class="account hidden"></p>
 
+          <div class="row wrap gap" id="linkModeActions">
+            <button id="btnShowQr" class="btn primary" type="button">Vincular con QR</button>
+            <button id="btnShowPairing" class="btn" type="button">Vincular con código</button>
+          </div>
+
           <div id="qrBox" class="qr-box hidden">
             <img id="qrImage" alt="Código QR de WhatsApp" />
             <p class="muted small">
@@ -42,33 +47,51 @@
           <div id="pairingBox" class="pairing hidden">
             <span class="muted small">Código de vinculación</span>
             <div id="pairingCode" class="pairing-code">—</div>
+            <p id="pairingPhoneLine" class="muted small hidden"></p>
             <p class="muted small">
-              WhatsApp → Dispositivos vinculados → Vincular con número de teléfono
+              Escríbelo en el teléfono, no en la tablet. Caduca en unos 60 segundos.
             </p>
           </div>
 
           <div class="row wrap gap" id="connectionActions">
-            <button id="btnConnect" class="btn primary">Conectar</button>
             <button id="btnDisconnect" class="btn">Desconectar</button>
             <button id="btnLogout" class="btn danger">Desvincular</button>
           </div>
         </div>
 
-        <div class="card">
-          <h2>Vincular con código</h2>
+        <div class="card hidden" id="pairingCard">
+          <div class="card-head">
+            <h2>Vincular con código</h2>
+            <button id="btnPairingQr" class="btn small" type="button">Usar QR</button>
+          </div>
           <p class="muted small">
-            Escribe el número de WhatsApp con código de país, sin + ni espacios.
+            Escribe el número del teléfono que tiene WhatsApp, con código de país y
+            <strong>sin el 0 inicial</strong>. Ejemplos: Venezuela
+            <strong>584141234567</strong>, España <strong>34600123456</strong>.
           </p>
-          <form id="pairingForm" class="row gap">
+          <form id="pairingForm" class="stack">
             <input
               id="pairingPhone"
               type="tel"
               inputmode="numeric"
-              placeholder="34600123456"
+              placeholder="584141234567"
               autocomplete="tel"
             />
-            <button class="btn primary" type="submit">Pedir código</button>
+            <button id="btnRequestPairing" class="btn primary" type="submit">Pedir código</button>
           </form>
+          <div id="pairingHelp" class="pairing-help hidden">
+            <p class="small"><strong>En el teléfono de ese número:</strong></p>
+            <ol class="steps">
+              <li>Abre WhatsApp y ve a <strong>Dispositivos vinculados</strong>.</li>
+              <li>Toca <strong>Vincular un dispositivo</strong>.</li>
+              <li>Abajo, elige <strong>Vincular con número de teléfono</strong>.</li>
+              <li>Escribe el código de 8 caracteres que aparece arriba.</li>
+            </ol>
+            <p class="muted small">
+              El código se introduce en el teléfono, nunca en la tablet. Tienes unos
+              60 segundos. Si falla o caduca, pulsa “Pedir otro código”.
+            </p>
+          </div>
         </div>
 
         <div class="card">

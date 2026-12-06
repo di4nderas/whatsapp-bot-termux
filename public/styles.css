@@ -351,6 +351,33 @@ textarea {
   color: var(--accent);
 }
 
+.pairing-help {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.pairing-help .small {
+  margin: 0 0 6px;
+}
+
+.steps {
+  margin: 8px 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.steps li {
+  margin-bottom: 4px;
+}
+
+.steps strong {
+  color: var(--text);
+}
+
 .stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -9,6 +9,8 @@ const state = {
   lastUpdate: null,
   activeChat: null,
   editingRule: null,
+  linkMode: "qr",
+  pairingLoading: false,
 };
 
 const STATUS = {
@@ -100,7 +102,7 @@ function statusDescription(bot) {
     case "qr":
       return "El QR se renueva solo cada minuto. Escanéalo desde el teléfono.";
     case "pairing":
-      return "Escribe el código en WhatsApp → Dispositivos vinculados.";
+      return "Código generado. Escríbelo en el teléfono: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → Vincular con número de teléfono.";
     case "connected":
       return `Conectado${bot.me?.number ? ` como ${bot.me.number}` : ""}.`;
     case "reconnecting":
@@ -119,7 +121,12 @@ function statusDescription(bot) {
 }
 
 function applyBotState(bot) {
+  const wasPairing = state.bot?.status === "pairing" || Boolean(state.bot?.pairingCode);
   state.bot = bot;
+  if (bot.pairingCode) state.linkMode = "pairing";
+  // Si el intento por código se perdió y volvió el QR, mostramos el QR.
+  if (wasPairing && !bot.pairingCode && bot.status === "qr") state.linkMode = "qr";
+
   const info = STATUS[bot.status] || { text: bot.status, cls: "idle" };
 
   $("statusPill").textContent = info.text;
@@ -128,7 +135,7 @@ function applyBotState(bot) {
   $("statusBadge").textContent = info.text;
   $("statusBadge").className = `badge ${info.cls}`;
 
-  $("statusText").textContent = bot.error || statusDescription(bot);
+  $("statusText").textContent = bot.pairingError || bot.error || statusDescription(bot);
 
   const account = $("accountLine");
   if (bot.me && (bot.me.number || bot.me.name)) {
@@ -138,22 +145,46 @@ function applyBotState(bot) {
     account.classList.add("hidden");
   }
 
-  const showQr = Boolean(bot.qr) && bot.status === "qr";
+  const showQr =
+    Boolean(bot.qr) &&
+    state.linkMode === "qr" &&
+    bot.status !== "connected" &&
+    bot.status !== "pairing";
   $("qrBox").classList.toggle("hidden", !showQr);
   if (showQr && $("qrImage").src !== bot.qr) {
     $("qrImage").src = bot.qr;
   }
 
+  const showPairingCard = state.linkMode === "pairing" && bot.status !== "connected";
+  $("pairingCard").classList.toggle("hidden", !showPairingCard);
+
   const showPairing = Boolean(bot.pairingCode);
   $("pairingBox").classList.toggle("hidden", !showPairing);
+  $("pairingHelp").classList.toggle("hidden", !showPairing);
+  $("btnRequestPairing").disabled = state.pairingLoading;
+  $("btnRequestPairing").textContent = state.pairingLoading
+    ? "Generando código…"
+    : showPairing
+      ? "Pedir otro código"
+      : "Pedir código";
   if (showPairing) {
     $("pairingCode").textContent = bot.pairingCode;
   }
 
+  const phoneLine = $("pairingPhoneLine");
+  if (showPairing && bot.pairingPhone) {
+    phoneLine.textContent = `Número a vincular: +${bot.pairingPhone}`;
+    phoneLine.classList.remove("hidden");
+  } else {
+    phoneLine.classList.add("hidden");
+  }
+
   const active = ["connecting", "qr", "pairing", "connected", "reconnecting"].includes(bot.status);
-  $("btnConnect").disabled = active;
+  $("btnShowQr").disabled = bot.status === "connected";
+  $("btnShowPairing").disabled = bot.status === "connected";
   $("btnDisconnect").disabled = !active;
-  $("btnLogout").disabled = !bot.hasSession && bot.status === "idle";
+  // Siempre disponible: también sirve para borrar restos de un intento fallido.
+  $("btnLogout").disabled = false;
 
   $("statsGrid").innerHTML = [
     ["Recibidos", bot.stats?.received ?? 0],
@@ -168,6 +199,29 @@ function applyBotState(bot) {
         `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
     )
     .join("");
+}
+
+function setLinkMode(mode) {
+  state.linkMode = mode;
+  if (state.bot) applyBotState(state.bot);
+  if (mode === "pairing") {
+    setTimeout(() => $("pairingPhone").focus(), 60);
+  }
+}
+
+async function showQrMode() {
+  const status = state.bot?.status;
+  setLinkMode("qr");
+
+  if (status === "connected") return;
+  if (status === "qr" && state.bot?.qr) return;
+
+  try {
+    const data = await api("/api/qr", { method: "POST", body: "{}" });
+    applyBotState(data.bot);
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 function renderConfig() {
@@ -568,14 +622,9 @@ function bindEvents() {
   }
   $("statusPill").addEventListener("click", () => showTab("estado"));
 
-  $("btnConnect").addEventListener("click", async () => {
-    try {
-      const data = await api("/api/connect", { method: "POST", body: "{}" });
-      applyBotState(data.bot);
-    } catch (error) {
-      toast(error.message, "error");
-    }
-  });
+  $("btnShowQr").addEventListener("click", () => showQrMode());
+  $("btnShowPairing").addEventListener("click", () => setLinkMode("pairing"));
+  $("btnPairingQr").addEventListener("click", () => showQrMode());
 
   $("btnDisconnect").addEventListener("click", async () => {
     try {
@@ -587,7 +636,7 @@ function bindEvents() {
   });
 
   $("btnLogout").addEventListener("click", async () => {
-    if (!confirm("¿Desvincular WhatsApp de esta tablet? Tendrás que volver a escanear el QR.")) {
+    if (!confirm("¿Desvincular WhatsApp de esta tablet? Tendrás que volver a vincularla.")) {
       return;
     }
     try {
@@ -606,15 +655,23 @@ function bindEvents() {
       toast("Escribe el número con código de país", "error");
       return;
     }
+
+    state.pairingLoading = true;
+    state.linkMode = "pairing";
+    if (state.bot) applyBotState(state.bot);
+
     try {
       const data = await api("/api/pairing", {
         method: "POST",
         body: JSON.stringify({ phoneNumber: phone }),
       });
       applyBotState(data.bot);
-      toast(`Código: ${data.pairingCode}`, "ok");
+      toast("Código generado. Escríbelo en el teléfono.", "ok");
     } catch (error) {
       toast(error.message, "error");
+    } finally {
+      state.pairingLoading = false;
+      if (state.bot) applyBotState(state.bot);
     }
   });
 
