@@ -228,7 +228,40 @@ Variables disponibles en reglas y auto-respuesta: `{{nombre}}`, `{{hora}}`, `{{f
 
 ---
 
-## 7. Estructura del proyecto
+## 7. Archivo de fotos en Telegram + Google Sheets
+
+La pestaña **Fotos** guarda automáticamente cada foto que se envíe a un grupo de WhatsApp:
+
+```
+Grupo de WhatsApp → bot → Telegram (original) → webhook de Apps Script → Google Sheet → web app
+```
+
+- Solo **fotos**: los vídeos se ignoran.
+- Las fotos de una misma persona que llegan seguidas (una *ráfaga*) van en **una sola fila** de la hoja.
+- El bot **no responde nada** en ese grupo; solo archiva.
+- La web app de Apps Script muestra una tabla con miniaturas, buscador y botón para abrir la hoja, desde cualquier navegador y sin exponer la tablet.
+
+La guía paso a paso (crear el bot de Telegram, la hoja, pegar el script y desplegarlo) está en [`google-apps-script/README.md`](google-apps-script/README.md).
+
+Resumen de la configuración en la pestaña **Fotos**:
+
+| Campo | Qué es |
+|---|---|
+| Grupo de WhatsApp | El grupo a archivar. Usa **Ver grupos detectados** para rellenar su código (`...@g.us`). |
+| Minutos por ráfaga | Ventana para agrupar fotos de la misma persona en una fila (3 por defecto). |
+| Token del bot | El token que te da **@BotFather**. |
+| Canal o grupo de destino | Dónde se guardan las fotos en Telegram. El bot debe ser **administrador**. |
+| ID de la hoja | La parte de la URL de la hoja entre `/d/` y `/edit`. |
+| URL del webhook | La URL `/exec` de la aplicación web de Apps Script. |
+| Clave secreta | Se genera sola; la misma clave debe estar en `SECRET` del script. |
+
+Columnas de la hoja: **Lote, Fecha, Hora, Grupo, Persona, Cantidad, Fotos, Vista previa, Última actualización**. El script las crea solo; para cambiarlas edita `HEADERS` en Apps Script (el botón **Copiar columnas** de la interfaz las copia al portapapeles).
+
+Notas: el enlace de Telegram lleva el token del bot (quien tenga el enlace puede abrir la foto); si cambias el token, los enlaces antiguos dejan de funcionar. Las fotos solo se archivan mientras el bot esté conectado. Si el webhook falla, el bot reintenta solo (botón **Enviar pendientes** para forzarlo).
+
+---
+
+## 8. Estructura del proyecto
 
 ```
 termux/
@@ -248,12 +281,17 @@ termux/
 │   ├── index.js             Arranque
 │   ├── server.js            API + SSE + archivos estáticos
 │   ├── whatsapp.js          Baileys: QR, pairing, mensajes, reconexión
+│   ├── photo-archive.js     Fotos → Telegram → Google Sheets (webhook)
 │   ├── ai.js                Cliente de Ollama
 │   ├── rules.js             Motor de reglas
 │   ├── chat-store.js        Historial local
 │   ├── config.js            Carga, guardado y validación
 │   ├── updates.js           git pull, rollback y guardia de arranque
 │   └── logger.js            Registro en memoria y consola
+├── google-apps-script/      Script y web app para Google Sheets
+│   ├── Code.gs              Recibe el webhook y escribe en la hoja
+│   ├── Index.html           Web app con miniaturas
+│   └── README.md            Guía de montaje paso a paso
 ├── install.sh               Instalación en Termux
 ├── start.sh                 Arranque manual
 └── package.json
@@ -261,7 +299,7 @@ termux/
 
 ---
 
-## 8. Comandos útiles
+## 9. Comandos útiles
 
 ```bash
 # arrancar en segundo plano y abrir la interfaz
@@ -291,7 +329,7 @@ kill "$(cat ~/whatsapp-bot/data/bot.pid)"
 
 ---
 
-## 9. Solución de problemas
+## 10. Solución de problemas
 
 **El bot se cae al rato o al cerrar Termux.**
 Activa el wakelock (`termux-wake-lock`, lo hace el arranque), quita la optimización de batería a Termux y, en Android 12+, desactiva el *phantom process killer*. Sin PC se puede hacer con depuración inalámbrica y `android-tools` en Termux; si no, con ADB desde un PC una vez:
@@ -329,7 +367,7 @@ Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
 
 ---
 
-## 10. Límites y riesgos
+## 11. Límites y riesgos
 
 - **Cliente no oficial:** riesgo real de restricción. Número secundario, volumen bajo, sin envíos masivos.
 - **Passkey:** algunas cuentas la exigen al vincular; ni Baileys ni whatsapp-web.js la soportan.
@@ -341,10 +379,10 @@ Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
 
 ---
 
-## 11. Ideas para ampliar
+## 12. Ideas para ampliar
 
-- Webhook a un CRM o Google Sheets.
-- Respuestas con imágenes o PDF.
+- Webhook a un CRM.
+- Archivar también vídeos (con el límite de 20 MB de la API de Telegram).
 - Panel de métricas por día.
 - Múltiples números (varias sesiones).
 - Modo «solo responder a contactos guardados».

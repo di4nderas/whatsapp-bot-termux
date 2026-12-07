@@ -1,5 +1,17 @@
 const $ = (id) => document.getElementById(id);
 
+const PHOTO_HEADERS = [
+  "Lote",
+  "Fecha",
+  "Hora",
+  "Grupo",
+  "Persona",
+  "Cantidad",
+  "Fotos",
+  "Vista previa",
+  "Última actualización",
+];
+
 const state = {
   app: null,
   config: null,
@@ -199,6 +211,8 @@ function applyBotState(bot) {
         `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
     )
     .join("");
+
+  renderPhotosStatus(bot.photos);
 }
 
 function setLinkMode(mode) {
@@ -258,6 +272,20 @@ function renderConfig() {
   $("aiTimeoutMs").value = config.ai?.timeoutMs ?? 45000;
   $("aiOnlyWhenNoRule").checked = config.ai?.onlyWhenNoRule !== false;
 
+  $("photosEnabled").checked = Boolean(config.photos?.enabled);
+  $("photosGroup").value = config.photos?.group || "";
+  $("photosBatchMinutes").value = config.photos?.batchMinutes ?? 3;
+  $("photosIncludeCaption").checked = config.photos?.includeCaption !== false;
+  $("photosTelegramToken").value = config.photos?.telegramToken || "";
+  $("photosTelegramChatId").value = config.photos?.telegramChatId || "";
+  $("photosSheetId").value = config.photos?.sheetId || "";
+  $("photosSheetName").value = config.photos?.sheetName || "Fotos";
+  $("photosWebhookUrl").value = config.photos?.webhookUrl || "";
+  $("photosWebhookSecret").value = config.photos?.webhookSecret || "";
+  $("photosShowToken").checked = false;
+  $("photosTelegramToken").type = "password";
+
+  renderPhotoHeaders();
   renderRules();
   renderLastUpdate();
 }
@@ -309,6 +337,19 @@ function collectConfig() {
       checkIntervalHours: Number($("updatesInterval").value) || 6,
     },
     ai: collectAi(),
+    photos: {
+      ...(base.photos || {}),
+      enabled: $("photosEnabled").checked,
+      group: $("photosGroup").value.trim(),
+      batchMinutes: Number($("photosBatchMinutes").value) || 3,
+      includeCaption: $("photosIncludeCaption").checked,
+      telegramToken: $("photosTelegramToken").value.trim(),
+      telegramChatId: $("photosTelegramChatId").value.trim(),
+      sheetId: $("photosSheetId").value.trim(),
+      sheetName: $("photosSheetName").value.trim() || "Fotos",
+      webhookUrl: $("photosWebhookUrl").value.trim(),
+      webhookSecret: $("photosWebhookSecret").value.trim(),
+    },
   };
 }
 
@@ -406,6 +447,213 @@ function renderChats() {
       <span class="when">${escapeHtml(formatTime(chat.lastTimestamp))}</span>`;
     button.addEventListener("click", () => openChat(chat));
     list.appendChild(button);
+  }
+}
+
+function renderPhotoHeaders() {
+  const box = $("photosHeaders");
+  if (!box) return;
+  box.innerHTML = PHOTO_HEADERS.map(
+    (header, index) =>
+      `<span class="photo-header"><b>${index + 1}</b>${escapeHtml(header)}</span>`,
+  ).join("");
+}
+
+function renderPhotosStatus(photos) {
+  const badge = $("photosBadge");
+  if (!badge) return;
+
+  const enabled = Boolean(photos?.enabled);
+  badge.textContent = enabled ? "Activo" : "Apagado";
+  badge.className = `badge ${enabled ? "ok" : ""}`;
+
+  const stats = photos?.stats || {};
+  const batches = photos?.batches || [];
+  $("photosStatus").innerHTML = [
+    ["Fotos subidas", stats.uploaded ?? 0],
+    ["Pendientes", stats.pending ?? 0],
+    ["Lotes abiertos", batches.length],
+    ["Errores", stats.failed ?? 0],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
+    )
+    .join("");
+
+  const list = $("photosBatchList");
+  if (!batches.length) {
+    list.innerHTML = '<p class="muted small">No hay lotes abiertos.</p>';
+    return;
+  }
+  list.innerHTML = batches
+    .map(
+      (batch) =>
+        `<div class="photo-batch">
+          <strong>${escapeHtml(batch.sender)}</strong>
+          <small>${escapeHtml(batch.group)} · ${escapeHtml(batch.count)} foto(s)${
+            batch.dirty ? " · pendiente" : ""
+          }</small>
+        </div>`,
+    )
+    .join("");
+}
+
+async function copyText(text, message = "Copiado") {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(message, "ok");
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      toast(message, "ok");
+    } catch {
+      toast("No se pudo copiar", "error");
+    }
+    area.remove();
+  }
+}
+
+async function loadPhotoGroups() {
+  const list = $("photoGroupList");
+  list.innerHTML = '<p class="muted small">Buscando grupos…</p>';
+  try {
+    const data = await api("/api/photos/groups");
+    const groups = data.groups || [];
+    const datalist = $("photoGroups");
+    datalist.innerHTML = "";
+    for (const group of groups) {
+      const option = document.createElement("option");
+      option.value = group.id;
+      option.label = group.name;
+      datalist.appendChild(option);
+    }
+
+    if (!groups.length) {
+      list.innerHTML =
+        '<p class="muted small">No se encontraron grupos. Comprueba que WhatsApp esté conectado.</p>';
+      return;
+    }
+
+    list.innerHTML = groups
+      .map(
+        (group) => `<button class="photo-group" type="button" data-id="${escapeHtml(
+          group.id,
+        )}"><strong>${escapeHtml(group.name)}</strong><small>${escapeHtml(
+          group.id,
+        )} · ${escapeHtml(group.size)} miembros</small></button>`,
+      )
+      .join("");
+
+    for (const button of list.querySelectorAll("button[data-id]")) {
+      button.addEventListener("click", () => {
+        $("photosGroup").value = button.dataset.id;
+        const name = button.querySelector("strong")?.textContent || "";
+        toast(`Grupo seleccionado: ${name}`, "ok");
+      });
+    }
+  } catch (error) {
+    list.innerHTML = "";
+    toast(error.message, "error");
+  }
+}
+
+async function detectTelegramChats() {
+  const box = $("photosTelegramChats");
+  box.innerHTML = '<p class="muted small">Consultando Telegram…</p>';
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/photos/telegram-chats");
+    const chats = data.chats || [];
+    if (!chats.length) {
+      box.innerHTML =
+        '<p class="muted small">No hay chats recientes. Escribe o publica algo en el canal/grupo y vuelve a intentar.</p>';
+      return;
+    }
+    box.innerHTML = chats
+      .map(
+        (chat) => `<button class="photo-chat" type="button" data-id="${escapeHtml(
+          chat.id,
+        )}"><strong>${escapeHtml(chat.title)}</strong><small>${escapeHtml(
+          chat.id,
+        )} · ${escapeHtml(chat.type)}</small></button>`,
+      )
+      .join("");
+
+    for (const button of box.querySelectorAll("button[data-id]")) {
+      button.addEventListener("click", () => {
+        $("photosTelegramChatId").value = button.dataset.id;
+        toast("Chat de Telegram seleccionado", "ok");
+      });
+    }
+  } catch (error) {
+    box.innerHTML = "";
+    toast(error.message, "error");
+  }
+}
+
+async function testTelegram() {
+  const output = $("photosTelegramResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/photos/test-telegram", { method: "POST", body: "{}" });
+    output.textContent = `✅ Telegram respondió. Chat: ${data.chat.title || data.chat.id}`;
+    toast("Telegram funciona", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+async function testWebhook() {
+  const output = $("photosWebhookResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/photos/test-webhook", { method: "POST", body: "{}" });
+    output.textContent = `✅ Webhook conectado.\n${JSON.stringify(data.response, null, 2)}`;
+    toast("Webhook conectado", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+function generateSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const secret = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+  $("photosWebhookSecret").value = secret;
+  toast("Clave generada. Cópiala también en Apps Script.", "ok");
+}
+
+function copyScriptConfig() {
+  const secret = $("photosWebhookSecret").value.trim();
+  const sheetName = $("photosSheetName").value.trim() || "Fotos";
+  const snippet = [
+    "// Pega estas líneas al inicio de Code.gs",
+    `const SECRET = ${JSON.stringify(secret)};`,
+    `const SHEET_NAME_DEFAULT = ${JSON.stringify(sheetName)};`,
+  ].join("\n");
+  copyText(snippet, "Configuración copiada. Pégala en Apps Script.");
+}
+
+async function flushPhotos() {
+  try {
+    const data = await api("/api/photos/flush", { method: "POST", body: "{}" });
+    state.bot.photos = data.photos;
+    renderPhotosStatus(data.photos);
+    toast("Pendientes enviados", "ok");
+  } catch (error) {
+    toast(error.message, "error");
   }
 }
 
@@ -678,6 +926,37 @@ function bindEvents() {
   $("btnRefreshChats").addEventListener("click", () =>
     loadChats().catch((error) => toast(error.message, "error")),
   );
+
+  $("btnDetectGroups").addEventListener("click", () => {
+    loadPhotoGroups().catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestTelegram").addEventListener("click", () => {
+    testTelegram().catch((error) => toast(error.message, "error"));
+  });
+  $("btnDetectTelegramChats").addEventListener("click", () => {
+    detectTelegramChats().catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestWebhook").addEventListener("click", () => {
+    testWebhook().catch((error) => toast(error.message, "error"));
+  });
+  $("btnGenerateSecret").addEventListener("click", generateSecret);
+  $("btnCopyScriptConfig").addEventListener("click", copyScriptConfig);
+  $("btnCopyHeaders").addEventListener("click", () =>
+    copyText(PHOTO_HEADERS.join("\t"), "Columnas copiadas"),
+  );
+  $("btnFlushPhotos").addEventListener("click", () => {
+    flushPhotos().catch((error) => toast(error.message, "error"));
+  });
+  $("btnSavePhotos").addEventListener("click", async () => {
+    try {
+      await saveConfig("Configuración de fotos guardada");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  $("photosShowToken").addEventListener("change", () => {
+    $("photosTelegramToken").type = $("photosShowToken").checked ? "text" : "password";
+  });
 
   $("newChatForm").addEventListener("submit", async (event) => {
     event.preventDefault();

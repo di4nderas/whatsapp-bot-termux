@@ -157,6 +157,27 @@ export function createServer({ config, logger, bot, ai, store, updates, onConfig
     response.status(201).json(result);
   });
 
+  app.get("/api/photos/groups", async (_request, response) => {
+    response.json({ groups: await bot.listGroups() });
+  });
+
+  app.post("/api/photos/test-telegram", async (_request, response) => {
+    response.json(await bot.photoArchive.testTelegram());
+  });
+
+  app.post("/api/photos/test-webhook", async (_request, response) => {
+    response.json(await bot.photoArchive.testWebhook());
+  });
+
+  app.get("/api/photos/telegram-chats", async (_request, response) => {
+    response.json(await bot.photoArchive.listTelegramChats());
+  });
+
+  app.post("/api/photos/flush", async (_request, response) => {
+    await bot.photoArchive.flushAll();
+    response.json({ photos: bot.photoArchive.snapshot() });
+  });
+
   app.get("/api/ai/status", async (_request, response) => {
     const result = await ai.listModels();
     response.json({

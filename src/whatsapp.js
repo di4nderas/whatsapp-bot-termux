@@ -5,11 +5,13 @@ import path from "node:path";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
 import { createLogger } from "./logger.js";
+import { PhotoArchive } from "./photo-archive.js";
 import { applyTemplate, evaluateRules } from "./rules.js";
 
 const CLOSED_STATES = ["idle", "disconnected", "logged_out", "failed", "conflict"];
@@ -159,10 +161,19 @@ export class WhatsAppBot extends EventEmitter {
       aiReplies: 0,
       errors: 0,
     };
+    this.groupNames = new Map();
+    this.photoArchive = new PhotoArchive({
+      config,
+      logger,
+      dataDir,
+      resolveGroupName: (jid) => this.resolveGroupName(jid),
+      onLog: (level, message) => this.emitLog(level, message),
+    });
   }
 
   setConfig(config) {
     this.config = config;
+    this.photoArchive.setConfig(config);
   }
 
   hasSession() {
@@ -229,6 +240,7 @@ export class WhatsAppBot extends EventEmitter {
       lastMessageAt: this.lastMessageAt,
       lastAiMetrics: this.lastAiMetrics,
       queuedChats: this.debounces.size,
+      photos: this.photoArchive.snapshot(),
     };
   }
 
@@ -663,6 +675,12 @@ export class WhatsAppBot extends EventEmitter {
     this.pairingPhone = null;
 
     try {
+      await this.photoArchive.flushAll();
+    } catch {
+      /* las fotos pendientes se reintentarán al volver a conectar */
+    }
+
+    try {
       await socket?.end(undefined);
     } catch {
       /* ignorado */
@@ -677,6 +695,11 @@ export class WhatsAppBot extends EventEmitter {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     const socket = this.socket;
     this.socket = null;
+    try {
+      await this.photoArchive.flushAll();
+    } catch {
+      /* ignorado */
+    }
     try {
       await socket?.end(undefined);
     } catch {
@@ -700,6 +723,49 @@ export class WhatsAppBot extends EventEmitter {
     }
   }
 
+  async resolveGroupName(jid) {
+    if (this.groupNames.has(jid)) return this.groupNames.get(jid);
+
+    const fromStore = this.chatStore.nameFor(jid);
+    if (fromStore && fromStore !== jid && !fromStore.startsWith("+")) {
+      this.groupNames.set(jid, fromStore);
+      return fromStore;
+    }
+
+    try {
+      const metadata = await this.socket?.groupMetadata(jid);
+      const name = metadata?.subject || "";
+      if (name) {
+        this.groupNames.set(jid, name);
+        this.chatStore.upsertChat({ id: jid, name, isGroup: true });
+      }
+      return name;
+    } catch (error) {
+      this.logger.debug?.(`No se pudo obtener el nombre del grupo ${jid}: ${error.message}`);
+      return fromStore || "";
+    }
+  }
+
+  async listGroups() {
+    if (!this.socket || this.status !== "connected") {
+      throw new Error("WhatsApp no está conectado");
+    }
+    const groups = await this.socket.groupFetchAllParticipating();
+    return Object.entries(groups || {})
+      .map(([id, metadata]) => {
+        const name = metadata?.subject || "";
+        if (name) this.groupNames.set(id, name);
+        this.chatStore.upsertChat({
+          id,
+          name,
+          isGroup: true,
+          lastTimestamp: Number(metadata?.creation) || undefined,
+        });
+        return { id, name: name || id, size: Number(metadata?.size) || 0 };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }
+
   onMessagesUpsert({ messages, type }) {
     for (const message of messages || []) {
       try {
@@ -719,6 +785,10 @@ export class WhatsAppBot extends EventEmitter {
     const text = extractText(message.message);
     const fromMe = Boolean(message.key.fromMe);
     const timestamp = Number(message.messageTimestamp) || Date.now() / 1000;
+    const chatName = this.chatStore.nameFor(jid);
+    const isPhotoGroup = this.photoArchive.isTargetChat(jid, chatName);
+    const content = unwrapMessage(message.message);
+    const imageMessage = content?.imageMessage || null;
 
     if (text) {
       this.chatStore.recordMessage({
@@ -735,11 +805,49 @@ export class WhatsAppBot extends EventEmitter {
       this.emit("chat", { jid });
     }
 
+    // Archivo de fotos: se hace antes del retorno de `fromMe` para incluir
+    // también las fotos que se envían desde el propio teléfono.
+    if (isGroupJid(jid) && isPhotoGroup && type === "notify" && imageMessage) {
+      const senderJid = fromMe
+        ? bareJid(this.me?.id || jid)
+        : bareJid(message.key.participant || jid);
+      const senderName = fromMe
+        ? this.me?.name || "Yo"
+        : message.pushName ||
+          this.chatStore.nameFor(senderJid) ||
+          phoneFromJid(senderJid) ||
+          senderJid;
+
+      this.photoArchive
+        .handleImage({
+          message,
+          jid,
+          chatName,
+          senderJid,
+          senderName,
+          download: () =>
+            downloadMediaMessage(message, "buffer", {}, {
+              logger: this.waLogger,
+              reuploadRequest: (msg) => this.socket?.updateMediaMessage?.(msg) ?? msg,
+            }),
+        })
+        .catch((error) => {
+          this.stats.errors += 1;
+          this.logger.warn(`Archivo de fotos: ${error.message}`);
+        });
+    }
+
     if (fromMe) return;
     if (type !== "notify") return;
 
     this.stats.received += 1;
     this.lastMessageAt = Date.now();
+
+    // En el grupo de fotos el bot no responde nada, ni a texto ni a media.
+    if (isPhotoGroup) {
+      this.emitLog("debug", `Mensaje ignorado en el grupo de fotos: ${chatName || jid}`);
+      return;
+    }
 
     if (text) {
       this.enqueue(jid, { text, message, pushName: message.pushName });

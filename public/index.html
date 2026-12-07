@@ -223,6 +223,161 @@
         </div>
       </section>
 
+      <section class="view hidden" id="view-fotos">
+        <div class="card">
+          <div class="card-head">
+            <h2>Fotos del grupo</h2>
+            <span id="photosBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            Cada foto que se envíe al grupo elegido se guarda en Telegram y se registra
+            en una hoja de Google. El bot no responde nada en ese grupo.
+          </p>
+          <label class="check">
+            <input id="photosEnabled" type="checkbox" /> Activar el archivo de fotos
+          </label>
+          <label>
+            Grupo de WhatsApp
+            <input
+              id="photosGroup"
+              list="photoGroups"
+              placeholder="Nombre exacto o código 1203630...@g.us"
+            />
+            <datalist id="photoGroups"></datalist>
+          </label>
+          <div class="row gap wrap">
+            <button id="btnDetectGroups" class="btn small" type="button">
+              Ver grupos detectados
+            </button>
+          </div>
+          <div id="photoGroupList" class="photo-group-list"></div>
+          <div class="grid2">
+            <label>
+              Minutos por ráfaga
+              <input id="photosBatchMinutes" type="number" min="1" max="60" step="1" />
+            </label>
+            <label class="check">
+              <input id="photosIncludeCaption" type="checkbox" /> Guardar el texto de la foto
+            </label>
+          </div>
+          <p class="muted small">
+            Una ráfaga agrupa las fotos seguidas de una misma persona en una sola fila.
+            Si no aparece tu grupo en la lista, pega su código (termina en
+            <strong>@g.us</strong>).
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Telegram</h2>
+            <button id="btnTestTelegram" class="btn small" type="button">Probar Telegram</button>
+          </div>
+          <p class="muted small">
+            Crea un bot con <strong>@BotFather</strong>, añádelo como administrador del
+            canal o grupo y pega aquí sus datos.
+          </p>
+          <label>
+            Token del bot
+            <input
+              id="photosTelegramToken"
+              type="password"
+              autocomplete="off"
+              placeholder="123456789:AA..."
+            />
+          </label>
+          <label class="check">
+            <input id="photosShowToken" type="checkbox" /> Mostrar token
+          </label>
+          <label>
+            Canal o grupo de destino
+            <input id="photosTelegramChatId" placeholder="-1001234567890 o @micanal" />
+          </label>
+          <div class="row gap wrap">
+            <button id="btnDetectTelegramChats" class="btn small" type="button">
+              Ver chats recientes
+            </button>
+          </div>
+          <div id="photosTelegramChats" class="photo-chat-list"></div>
+          <pre id="photosTelegramResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Google Sheets</h2>
+            <button id="btnTestWebhook" class="btn small" type="button">Probar webhook</button>
+          </div>
+          <p class="muted small">
+            El bot no escribe directamente en la hoja: llama al webhook del script de
+            Google. La hoja y el script se crean una sola vez.
+          </p>
+          <label>
+            ID de la hoja de Google
+            <input id="photosSheetId" placeholder="1AbC..." />
+          </label>
+          <label>
+            Nombre de la pestaña
+            <input id="photosSheetName" placeholder="Fotos" />
+          </label>
+          <label>
+            URL del webhook de Apps Script
+            <input
+              id="photosWebhookUrl"
+              placeholder="https://script.google.com/macros/s/.../exec"
+            />
+          </label>
+          <label>
+            Clave secreta
+            <div class="row gap">
+              <input id="photosWebhookSecret" placeholder="Se genera automáticamente" />
+              <button id="btnGenerateSecret" class="btn small" type="button">Generar</button>
+            </div>
+          </label>
+          <p class="muted small">
+            La misma clave debe estar en la constante <strong>SECRET</strong> del script
+            de Apps Script. Si la dejas vacía, el script no comprueba la clave.
+          </p>
+          <div class="row gap wrap">
+            <button id="btnCopyScriptConfig" class="btn small" type="button">
+              Copiar configuración para Apps Script
+            </button>
+          </div>
+          <pre id="photosWebhookResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Columnas de la hoja</h2>
+            <button id="btnCopyHeaders" class="btn small" type="button">Copiar columnas</button>
+          </div>
+          <p class="muted small">
+            Estas columnas se crean en la primera fila de la hoja y en la constante
+            <strong>HEADERS</strong> del script. La interfaz solo las muestra.
+          </p>
+          <div id="photosHeaders" class="photo-headers"></div>
+          <p class="muted small">
+            Para cambiarlas, edita <strong>HEADERS</strong> en Apps Script y la primera
+            fila de la hoja.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Estado del archivo</h2>
+            <button id="btnFlushPhotos" class="btn small" type="button">
+              Enviar pendientes
+            </button>
+          </div>
+          <div id="photosStatus" class="stats"></div>
+          <div id="photosBatchList" class="photo-batch-list"></div>
+        </div>
+
+        <div class="row gap wrap">
+          <button id="btnSavePhotos" class="btn primary" type="button">
+            Guardar configuración de fotos
+          </button>
+        </div>
+      </section>
+
       <section class="view hidden" id="view-ajustes">
         <div class="card">
           <h2>Respuestas</h2>
@@ -323,6 +478,7 @@
       <button data-tab="chats">Chats</button>
       <button data-tab="reglas">Reglas</button>
       <button data-tab="ia">IA</button>
+      <button data-tab="fotos">Fotos</button>
       <button data-tab="ajustes">Ajustes</button>
       <button data-tab="actualizaciones">Updates</button>
       <button data-tab="registro">Log</button>

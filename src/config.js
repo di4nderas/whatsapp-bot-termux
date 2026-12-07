@@ -150,6 +150,7 @@ export function normalizeConfig(raw, defaults) {
   const autoReply = merged.autoReply || {};
   const ai = merged.ai || {};
   const access = merged.access || {};
+  const photos = merged.photos || {};
   const updates = merged.updates || {};
 
   return {
@@ -191,6 +192,18 @@ export function normalizeConfig(raw, defaults) {
       allowedChats: asStringList(access.allowedChats),
       blockedChats: asStringList(access.blockedChats),
       humanModeChats: asStringList(access.humanModeChats),
+    },
+    photos: {
+      enabled: asBoolean(photos.enabled, false),
+      group: asString(photos.group, "", 240).trim(),
+      batchMinutes: Math.round(asNumber(photos.batchMinutes, 3, 1, 60)),
+      includeCaption: asBoolean(photos.includeCaption, true),
+      telegramToken: asString(photos.telegramToken, "", 240).trim(),
+      telegramChatId: asString(photos.telegramChatId, "", 120).trim(),
+      sheetId: asString(photos.sheetId, "", 240).trim(),
+      sheetName: asString(photos.sheetName, "Fotos", 120).trim() || "Fotos",
+      webhookUrl: asString(photos.webhookUrl, "", 800).trim(),
+      webhookSecret: asString(photos.webhookSecret, "", 240).trim(),
     },
     updates: {
       autoCheck: asBoolean(updates.autoCheck, true),

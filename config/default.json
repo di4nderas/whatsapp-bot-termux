@@ -53,6 +53,18 @@
     "blockedChats": [],
     "humanModeChats": []
   },
+  "photos": {
+    "enabled": false,
+    "group": "",
+    "batchMinutes": 3,
+    "includeCaption": true,
+    "telegramToken": "",
+    "telegramChatId": "",
+    "sheetId": "",
+    "sheetName": "Fotos",
+    "webhookUrl": "",
+    "webhookSecret": ""
+  },
   "updates": {
     "autoCheck": true,
     "checkIntervalHours": 6
