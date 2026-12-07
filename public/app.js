@@ -50,10 +50,17 @@ function toast(message, type = "") {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+  } catch {
+    throw new Error(
+      "No se pudo conectar con el bot. Comprueba que sigue encendido y recarga la página.",
+    );
+  }
   const raw = await response.text();
   let data = null;
   try {
