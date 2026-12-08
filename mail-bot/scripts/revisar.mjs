@@ -84,5 +84,11 @@ async function main() {
 main().catch((error) => {
   console.error("");
   console.error("ERROR:", error.message);
+  console.error("");
+  if (/sesión|session|login/i.test(error.message)) {
+    console.error("Ejecuta primero:  node scripts/login.mjs");
+  } else if (/Faltan datos/i.test(error.message)) {
+    console.error("Ejecuta primero:  node scripts/configurar.mjs");
+  }
   process.exit(1);
 });
