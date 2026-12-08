@@ -1,0 +1,7 @@
+{
+  "tenantId": "PEGA_AQUI_EL_ID_DE_DIRECTORIO",
+  "clientId": "PEGA_AQUI_EL_ID_DE_APLICACION",
+  "mailbox": "",
+  "scopes": "",
+  "pollSeconds": 90
+}
