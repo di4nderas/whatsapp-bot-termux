@@ -557,6 +557,11 @@ export class WhatsAppBot extends EventEmitter {
       this.logger.info(
         `WhatsApp conectado${this.me?.id ? ` como ${phoneFromJid(this.me.id) || this.me.id}` : ""}`,
       );
+      this.photoArchive
+        .flushAll()
+        .catch((error) =>
+          this.logger.warn(`No se pudieron reenviar las fotos pendientes: ${error.message}`),
+        );
       this.emitState();
       return;
     }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const TELEGRAM_API = "https://api.telegram.org";
@@ -44,7 +44,9 @@ export class PhotoArchive {
     this.batches = new Map();
     this.seen = new Set();
     this.seenFile = path.join(dataDir, "photos-seen.json");
+    this.queueFile = path.join(dataDir, "photo-queue.json");
     this.saveTimer = null;
+    this.queueTimer = null;
     this.stats = {
       uploaded: 0,
       failed: 0,
@@ -54,6 +56,9 @@ export class PhotoArchive {
     };
     this.loadSeen().catch((error) => {
       this.logger?.warn?.(`No se pudo cargar el estado del archivo de fotos: ${error.message}`);
+    });
+    this.loadQueue().catch((error) => {
+      this.logger?.warn?.(`No se pudo recuperar la cola de fotos: ${error.message}`);
     });
   }
 
@@ -79,6 +84,7 @@ export class PhotoArchive {
       if (batch.retryTimer) clearTimeout(batch.retryTimer);
     }
     this.batches.clear();
+    this.saveQueue();
     this.onLog?.("info", `Cola de fotos reiniciada porque ${reason}`);
   }
 
@@ -182,6 +188,7 @@ export class PhotoArchive {
     batch.dirty = true;
     this.scheduleExpiry(batch);
     this.saveSeen();
+    this.saveQueue();
 
     // El webhook se envía en segundo plano: si falla, el lote queda pendiente
     // y se reintenta sin perder la foto que ya está en Telegram.
@@ -346,6 +353,7 @@ export class PhotoArchive {
     }
     if (!batch.dirty && !batch.pushing) {
       this.batches.delete(batch.key);
+      this.saveQueue();
       this.onLog?.(
         "debug",
         `Lote cerrado · ${batch.group} · ${batch.sender} · ${batch.items.length} foto(s)`,
@@ -402,6 +410,7 @@ export class PhotoArchive {
       } finally {
         batch.pushing = false;
         batch.pushPromise = null;
+        this.saveQueue();
       }
     })();
     return batch.pushPromise;
@@ -530,6 +539,109 @@ export class PhotoArchive {
         /* se reintentará en el siguiente arranque o al recibir otra foto */
       }
     }
+  }
+
+  /**
+   * La cola de la hoja vive en memoria. Se guarda en disco para que un
+   * reinicio (o una caída de Termux) no pierda las filas pendientes: las fotos
+   * ya están en Telegram, solo falta el webhook.
+   */
+  queueSnapshot() {
+    return [...this.batches.values()]
+      .filter((batch) => batch.dirty && batch.items.length > 0)
+      .map((batch) => ({
+        key: batch.key,
+        id: batch.id,
+        jid: batch.jid,
+        group: batch.group,
+        sender: batch.sender,
+        senderJid: batch.senderJid,
+        createdAt: batch.createdAt,
+        updatedAt: batch.updatedAt,
+        items: batch.items,
+      }));
+  }
+
+  saveQueue() {
+    if (this.queueTimer) return;
+    this.queueTimer = setTimeout(() => {
+      this.queueTimer = null;
+      this.writeQueue().catch((error) => {
+        this.logger?.warn?.(`No se pudo guardar la cola de fotos: ${error.message}`);
+      });
+    }, 500);
+    this.queueTimer.unref?.();
+  }
+
+  async writeQueue() {
+    const pending = this.queueSnapshot();
+    if (pending.length === 0) {
+      await rm(this.queueFile, { force: true });
+      return;
+    }
+    await mkdir(this.dataDir, { recursive: true });
+    const temporary = `${this.queueFile}.${process.pid}.tmp`;
+    await writeFile(temporary, JSON.stringify(pending), "utf8");
+    await rename(temporary, this.queueFile);
+  }
+
+  async loadQueue() {
+    let list;
+    try {
+      list = JSON.parse(await readFile(this.queueFile, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return;
+    }
+    if (!Array.isArray(list)) return;
+
+    let restored = 0;
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
+      const items = Array.isArray(entry.items)
+        ? entry.items.filter((item) => item && item.url)
+        : [];
+      if (items.length === 0) continue;
+
+      const key = String(entry.key || `${entry.jid}|${entry.senderJid}`);
+      const existing = this.batches.get(key);
+      if (existing) {
+        // Ya hay un lote en vivo con ese grupo/persona: no duplicar fotos.
+        const known = new Set(existing.items.map((item) => item.messageId));
+        for (const item of items) {
+          if (!known.has(item.messageId)) existing.items.push(item);
+        }
+        existing.dirty = true;
+        continue;
+      }
+
+      const batch = {
+        key,
+        id: String(entry.id || randomUUID()),
+        jid: entry.jid || "",
+        group: entry.group || "",
+        sender: entry.sender || "",
+        senderJid: entry.senderJid || "",
+        createdAt: Number(entry.createdAt) || Date.now(),
+        updatedAt: Number(entry.updatedAt) || Date.now(),
+        items,
+        dirty: true,
+        pushing: false,
+        pushPromise: null,
+        timer: null,
+        retryTimer: null,
+        retries: 0,
+      };
+      this.batches.set(key, batch);
+      this.scheduleExpiry(batch);
+      restored += 1;
+    }
+
+    if (restored === 0) return;
+
+    this.onLog?.("info", `Se recuperaron ${restored} lote(s) de fotos pendientes de la hoja`);
+    await this.flushAll().catch(() => {});
+    this.saveQueue();
   }
 
   async loadSeen() {
