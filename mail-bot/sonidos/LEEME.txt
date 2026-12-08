@@ -1,0 +1,10 @@
+Pon aquí tu sonido de alerta con el nombre exacto:
+
+    alerta.mp3
+
+Debe ser un MP3. Puedes copiarlo desde el móvil, por ejemplo:
+
+    cp /sdcard/Download/mi-alerta.mp3 ~/whatsapp-bot/mail-bot/sonidos/alerta.mp3
+
+Si no hay ningún archivo aquí, el bot avisará con la notificación y
+vibración del sistema, pero sin repetir el sonido.

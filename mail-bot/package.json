@@ -1,13 +1,20 @@
 {
   "name": "mail-resguardo-bot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Alertas de correos de programación con resguardo (Microsoft 365 / Graph)",
+  "description": "Alertas de correos de solicitud de resguardo (Microsoft 365 / Graph)",
   "scripts": {
     "configurar": "node scripts/configurar.mjs",
     "login": "node scripts/login.mjs",
     "list": "node scripts/list.mjs",
+    "revisar": "node scripts/revisar.mjs",
+    "monitor": "node scripts/monitor.mjs",
+    "alerta": "node scripts/probar-alerta.mjs",
+    "silenciar": "node scripts/silenciar.mjs",
     "send-test": "node scripts/send-test.mjs"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
   }
 }

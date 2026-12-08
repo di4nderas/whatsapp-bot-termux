@@ -39,6 +39,8 @@ export async function loadConfig() {
       30,
       Number(process.env.MAIL_POLL_SECONDS ?? fileConfig.pollSeconds ?? 90),
     ),
+    soundFile: String(process.env.MAIL_SOUND ?? fileConfig.soundFile ?? "").trim(),
+    loops: Math.min(60, Math.max(1, Number(process.env.MAIL_LOOPS ?? fileConfig.loops ?? 10))),
   };
 
   if (!config.tenantId || !config.clientId) {

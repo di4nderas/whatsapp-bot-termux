@@ -1,93 +1,153 @@
-# Bot de correo — Alertas de programación con resguardo
+# Bot de correo — Alertas de solicitud de resguardo
 
-Lee un buzón de Microsoft 365 **solo para leer** y, más adelante, avisará con
-sonido cuando llegue un correo de programación de unidades que requieren
-resguardo.
+Vigila un buzón de Microsoft 365 y avisa en la tablet **solo** cuando llega un
+correo que pide resguardo. No envía nada: por ahora únicamente lee.
 
-Esta carpeta es independiente del bot de WhatsApp. No comparten configuración
-ni proceso.
+Es independiente del bot de WhatsApp, aunque vive en el mismo repositorio.
 
-## Qué hace por ahora
+## Qué detecta
 
-| Script | Qué hace |
+El filtro gira en torno a **“resguardo” / “resguardos”**, pero no se fía de una
+sola palabra. Se ha probado con estos correos reales:
+
+| Correo | Dónde está la señal | Cómo lo trata |
+|---|---|---|
+| `RESGUARDO ADIDAS ECOM 07.12.26` | asunto | Alerta + lee el Excel |
+| `ANEXO 02 DEL 10.12` | solo el cuerpo: “asignar resguardo/s” | Alerta + lee el Excel |
+| `RE: ADIDAS / SOLICITUD DE RESGUARDO / ...` | asunto y cuerpo | Alerta + lee el Excel |
+| `SOLICITUD DE RESGUARDO KAHAN` | asunto + tabla dentro del correo | Alerta + lee la tabla |
+| `RE: gracias por el resguardo` | solo la palabra | **No avisa** |
+| Boletín interno o respuesta automática | — | **No avisa** |
+
+Reglas, en corto:
+
+- Suma puntos si el asunto dice “resguardo”, si el cuerpo pide resguardo/s,
+  si trae Excel o si trae una tabla con la programación.
+- Necesita **contenido real** (Excel, tabla o una petición). Un simple
+  “gracias por el resguardo” no dispara la alerta.
+- Ignora `no-reply`, rebotes y respuestas automáticas.
+- **No repite aviso** del mismo hilo: si la misma solicitud llega reenviada
+  varias veces, solo suena una vez. Si el contenido cambia de verdad, vuelve
+  a avisar.
+
+## Qué hace al detectarlo
+
+1. Lanza notificación de prioridad máxima, con vibración.
+2. Reproduce tu sonido (`sonidos/alerta.mp3`) en bucle hasta que pulses
+   **Silenciar** en la notificación.
+3. Escribe un resumen en el registro: fechas, turnos, número de unidades,
+   destinos y los cambios (“Se adicionó tienda ORIGINALS ESPINAR”).
+4. Guarda el correo como visto para no repetirlo tras un reinicio.
+
+## Comandos
+
+Desde `~/whatsapp-bot/mail-bot`:
+
+| Comando | Qué hace |
 |---|---|
-| `configurar` | Guarda el ID de inquilino, el ID de app y el buzón |
-| `login` | Inicia sesión una vez con un código de Microsoft |
-| `list` | Muestra los últimos correos (solo lectura) |
-| `send-test` | Envía un correo de prueba a ti mismo (pide `--confirmar`) |
+| `node scripts/configurar.mjs` | Pide y guarda los IDs de Azure y el buzón |
+| `node scripts/login.mjs` | Login con código de Microsoft (una vez) |
+| `node scripts/list.mjs` | Lista los últimos correos |
+| `node scripts/revisar.mjs 20` | Enseña qué alertaría, **sin sonido** |
+| `node scripts/revisar.mjs 20 --sonar` | Igual, pero lanzando la alerta real |
+| `node scripts/probar-alerta.mjs` | Prueba notificación + sonido |
+| `bash scripts/arrancar.sh` | Deja el vigilante funcionando 24/7 |
+| `bash scripts/detener.sh` | Lo detiene |
+| `tail -f data/monitor.log` | Ver qué está pasando |
 
-## En la tablet (Termux)
-
-Si has traído esta carpeta con el repo, está en `~/whatsapp-bot/mail-bot`:
+### Flujo la primera vez
 
 ```bash
 cd ~/whatsapp-bot/mail-bot
+npm install
 node scripts/configurar.mjs
 node scripts/login.mjs
-node scripts/list.mjs
+node scripts/revisar.mjs 20
+node scripts/probar-alerta.mjs
+bash scripts/arrancar.sh
 ```
 
-No hace falta `npm install`: los scripts solo usan módulos que ya vienen con
-Node.
+`npm install` solo instala `xlsx` (para leer los Excel adjuntos).
 
-### Si el buzón es compartido
+## Sonido
 
-En `configurar` escribe la dirección del buzón (ej. `resguardos@dinet.com`).
-Los permisos necesarios en Azure son:
+Guarda tu MP3 en `sonidos/alerta.mp3`:
 
-- `Mail.Read.Shared` — leer ese buzón
-- `Mail.Send.Shared` — enviar como ese buzón (solo si se activa el envío)
-- `offline_access` y `User.Read`
-
-Además, tu cuenta necesita **Acceso total** y **Enviar como** sobre esa
-bandeja; eso lo concede IT, no Azure.
-
-### Si el buzón es tuyo
-
-Deja la dirección vacía. Permisos:
-
-- `Mail.Read` y `Mail.Send`
-- `offline_access` y `User.Read`
-
-## Login por código
-
-`node scripts/login.mjs` muestra algo así:
-
-```
-Abre esta web: https://microsoft.com/devicelogin
-Escribe este código: ABCD-1234
+```bash
+cp /sdcard/Download/mi-alerta.mp3 ~/whatsapp-bot/mail-bot/sonidos/alerta.mp3
 ```
 
-Abres la web en el móvil u ordenador, escribes el código, aceptas, y la tablet
-queda autenticada. La sesión se guarda en `data/tokens.json` y se renueva sola.
+Si no hay archivo, avisa con la notificación y la vibración del sistema, pero
+sin repetir sonido.
 
-Si caduca o se revoca: vuelve a ejecutar `node scripts/login.mjs`.
+Necesita **Termux:API** (app de F-Droid) y `pkg install termux-api`.
+Comprueba con:
 
-## Datos sensibles
+```bash
+termux-notification --help
+```
 
-- `data/config.json` — IDs de la app y buzón (no son secretos, pero no se suben)
-- `data/tokens.json` — token de acceso. **Nunca lo compartas ni lo subas.**
+## Arranque automático
 
-La carpeta `data/` está en `.gitignore`.
+Para que arranque al encender la tablet, dentro de `~/.termux/boot/`:
 
-## Permisos en Azure (resumen)
+```bash
+mkdir -p ~/.termux/boot
+cat > ~/.termux/boot/start-mail-bot <<'EOF'
+#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock
+sleep 20
+cd ~/whatsapp-bot/mail-bot && bash scripts/arrancar.sh
+EOF
+chmod +x ~/.termux/boot/start-mail-bot
+```
 
-En **Permisos de API** → Microsoft Graph → Permisos delegados:
+## Configuración
+
+`data/config.json`:
+
+```json
+{
+  "tenantId": "...",
+  "clientId": "...",
+  "mailbox": "",
+  "pollSeconds": 90,
+  "soundFile": "",
+  "loops": 10
+}
+```
+
+- `mailbox`: vacío = tu propio buzón.
+- `pollSeconds`: cada cuánto mira (mínimo 30).
+- `soundFile`: ruta a tu MP3. Vacío = `sonidos/alerta.mp3`.
+- `loops`: cuántas veces repite el sonido (1–60).
+
+## Permisos en Azure
+
+Todos como **permisos delegados** de Microsoft Graph:
 
 - [x] `Mail.Read`
 - [x] `Mail.Send`
 - [x] `offline_access`
 - [x] `User.Read`
-- [ ] `Mail.Read.Shared` — solo si el buzón es compartido
-- [ ] `Mail.Send.Shared` — solo si se enviará como ese buzón
 
 Y en **Autenticación** → **Permitir flujos de cliente públicos: Sí**.
 
-## Siguiente fase
+El envío (`Mail.Send`) está pedido pero el bot **todavía no envía nada**.
+Se usará más adelante, con aprobación previa.
 
-Cuando `list` muestre correos, se añadirá:
+## Datos sensibles
 
-1. Filtro de asunto/cuerpo: "programación", "resguardo", "unidades".
-2. Lectura de adjuntos (Excel, imágenes, tablas HTML).
-3. Resumen con IA.
-4. Alerta sonora con `termux-media-player` y notificación.
+- `data/config.json` — IDs y buzón
+- `data/tokens.json` — token de sesión. **No lo compartas.**
+- `data/state.json` — correos ya vistos
+- `data/monitor.log` — registro
+
+Todo esto está en `.gitignore`.
+
+## Pendiente
+
+1. Probar con tus correos reales (`revisar.mjs`) y ajustar palabras si hace falta.
+2. Enviar el resumen también a Telegram, si lo quieres en el móvil.
+3. Soporte de PDF adjunto.
+4. Respuestas preparadas (borrador + aprobar).
