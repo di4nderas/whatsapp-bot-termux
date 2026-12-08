@@ -571,6 +571,19 @@ textarea {
   gap: 8px;
 }
 
+.photo-diagnostico {
+  margin: 12px 0 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
 .photo-group,
 .photo-chat {
   display: flex;

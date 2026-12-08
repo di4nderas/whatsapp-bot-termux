@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const TELEGRAM_API = "https://api.telegram.org";
 const MAX_SEEN = 2000;
+const MAX_LOG_BYTES = 1024 * 1024;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,11 +47,16 @@ export class PhotoArchive {
     this.seen = new Set();
     this.seenFile = path.join(dataDir, "photos-seen.json");
     this.queueFile = path.join(dataDir, "photo-queue.json");
+    this.logFile = path.join(dataDir, "photos-log.jsonl");
     this.saveTimer = null;
     this.queueTimer = null;
+    this.logSize = null;
+    this.logChain = Promise.resolve();
+    this.undecryptable = { total: 0, lastAt: null, last: [] };
     this.stats = {
       uploaded: 0,
       failed: 0,
+      undecryptable: 0,
       lastUploadAt: null,
       lastWebhookAt: null,
       lastError: null,
@@ -143,6 +150,17 @@ export class PhotoArchive {
     this.seen.add(messageId);
     this.trimSeen();
 
+    this.recordLog({
+      state: "recibida",
+      messageId,
+      group: chatName || jid,
+      sender: senderName,
+      senderJid,
+      sentAt: new Date(
+        (Number(message.messageTimestamp) || Date.now() / 1000) * 1000,
+      ).toISOString(),
+    });
+
     let uploaded;
     let group = "";
     try {
@@ -170,6 +188,13 @@ export class PhotoArchive {
       this.seen.delete(messageId);
       this.stats.failed += 1;
       this.stats.lastError = error.message;
+      this.recordLog({
+        state: "fallida",
+        messageId,
+        group: chatName || jid,
+        sender: senderName,
+        error: error.message,
+      });
       this.saveSeen();
       this.onLog?.("warn", `No se pudo guardar la foto en Telegram: ${error.message}`);
       throw error;
@@ -187,6 +212,13 @@ export class PhotoArchive {
     batch.updatedAt = Date.now();
     batch.dirty = true;
     this.scheduleExpiry(batch);
+    this.recordLog({
+      state: "subida",
+      messageId,
+      batchId: batch.id,
+      group,
+      sender: senderName,
+    });
     this.saveSeen();
     this.saveQueue();
 
@@ -681,5 +713,117 @@ export class PhotoArchive {
     const temporary = `${this.seenFile}.${process.pid}.tmp`;
     await writeFile(temporary, JSON.stringify([...this.seen]), "utf8");
     await rename(temporary, this.seenFile);
+  }
+
+  localDay(date = new Date()) {
+    const pad = (value) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  /**
+   * Registro append-only de cada foto (una línea JSON). Sirve para responder
+   * "¿esta foto llegó, se subió o se perdió?" sin tener que adivinar.
+   */
+  recordLog(entry) {
+    const line = `${JSON.stringify({
+      at: new Date().toISOString(),
+      day: this.localDay(),
+      ...entry,
+    })}\n`;
+    const size = Buffer.byteLength(line);
+
+    this.logChain = this.logChain
+      .then(async () => {
+        await mkdir(this.dataDir, { recursive: true });
+        if (this.logSize === null) {
+          try {
+            this.logSize = (await stat(this.logFile)).size;
+          } catch {
+            this.logSize = 0;
+          }
+        }
+        if (this.logSize + size > MAX_LOG_BYTES) {
+          await rm(`${this.logFile}.old`, { force: true }).catch(() => {});
+          await rename(this.logFile, `${this.logFile}.old`).catch(() => {});
+          this.logSize = 0;
+        }
+        await appendFile(this.logFile, line, "utf8");
+        this.logSize += size;
+      })
+      .catch((error) => {
+        this.logSize = null;
+        this.logger?.warn?.(`No se pudo escribir el registro de fotos: ${error.message}`);
+      });
+
+    return this.logChain;
+  }
+
+  async readLog() {
+    let raw;
+    try {
+      raw = await readFile(this.logFile, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+    const entries = [];
+    for (const line of raw.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        entries.push(JSON.parse(line));
+      } catch {
+        /* línea a medio escribir: se ignora */
+      }
+    }
+    return entries;
+  }
+
+  /** Un mensaje que WhatsApp no pudo descifrar (clave de sesión LID). */
+  noteUndecryptable(detail = "") {
+    const text = String(detail || "").slice(0, 400);
+    const at = new Date().toISOString();
+    this.undecryptable.total += 1;
+    this.undecryptable.lastAt = at;
+    this.undecryptable.last.unshift({ at, detalle: text });
+    if (this.undecryptable.last.length > 10) this.undecryptable.last.length = 10;
+    this.stats.undecryptable = this.undecryptable.total;
+    this.recordLog({ state: "no_descifrada", detalle: text });
+  }
+
+  async diagnostico() {
+    const day = this.localDay();
+    const entries = await this.readLog().catch(() => []);
+    const today = entries.filter((entry) => entry.day === day);
+    const count = (state) => today.filter((entry) => entry.state === state).length;
+    const batches = [...this.batches.values()];
+    const pendientes = batches.reduce(
+      (total, batch) => total + (batch.dirty ? batch.items.length : 0),
+      0,
+    );
+
+    return {
+      dia: day,
+      hoy: {
+        recibidas: count("recibida"),
+        subidas: count("subida"),
+        fallidas: count("fallida"),
+        noDescifradas: count("no_descifrada"),
+        pendientes,
+      },
+      cola: {
+        archivo: existsSync(this.queueFile),
+        lotes: batches.map((batch) => ({
+          id: batch.id,
+          grupo: batch.group,
+          persona: batch.sender,
+          fotos: batch.items.length,
+          pendiente: batch.dirty,
+          actualizado: new Date(batch.updatedAt).toISOString(),
+        })),
+      },
+      noDescifradas: this.undecryptable,
+      ultimos: today.slice(-25).reverse(),
+      registro: this.logFile,
+    };
   }
 }

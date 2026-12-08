@@ -178,6 +178,10 @@ export function createServer({ config, logger, bot, ai, store, updates, onConfig
     response.json({ photos: bot.photoArchive.snapshot() });
   });
 
+  app.get("/api/photos/diagnostico", async (_request, response) => {
+    response.json(await bot.photoArchive.diagnostico());
+  });
+
   app.get("/api/ai/status", async (_request, response) => {
     const result = await ai.listModels();
     response.json({

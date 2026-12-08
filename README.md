@@ -259,6 +259,23 @@ Columnas de la hoja: **Lote, Fecha, Hora, Grupo, Persona, Cantidad, Fotos, Vista
 
 Notas: el enlace de Telegram lleva el token del bot (quien tenga el enlace puede abrir la foto); si cambias el token, los enlaces antiguos dejan de funcionar. Las fotos solo se archivan mientras el bot esté conectado. Si el webhook falla, el bot reintenta solo (botón **Enviar pendientes** para forzarlo).
 
+### 7.1. Diagnóstico: ¿se perdió una foto?
+
+El botón **Diagnóstico** de la pestaña Fotos (o `GET /api/photos/diagnostico`) muestra lo que ha pasado hoy: fotos **recibidas**, **subidas**, **fallidas**, **pendientes** en cola y mensajes que WhatsApp **no pudo descifrar**.
+
+Cada foto deja una línea en `data/photos-log.jsonl` (`recibida`, `subida`, `fallida`, `no_descifrada`) con su hora y su `messageId`. El archivo rota solo a 1 MB (`photos-log.jsonl.old`).
+
+Cómo interpretar los números:
+
+| Situación | Qué significa |
+|---|---|
+| `recibidas = subidas` | Todo archivado. |
+| `pendientes > 0` | Están en la cola: pulsa **Enviar pendientes** o espera al reintento. |
+| `fallidas > 0` | La descarga o la subida a Telegram falló. Mira el error en el registro. |
+| `noDescifradas > 0` | WhatsApp no dio la clave de sesión (LID). Esas fotos **no se pueden recuperar**; hay que reenviarlas al grupo. |
+
+Ojo con la hoja: la columna **Fecha** es la del **inicio de la ráfaga**, no la de cada foto. Varias tandas seguidas de la misma persona pueden caer en una sola fila; lo que cuenta es **Cantidad**.
+
 ---
 
 ## 8. Estructura del proyecto
@@ -270,6 +287,8 @@ termux/
 │   ├── auth/                Credenciales de Baileys
 │   ├── chats.json           Historial visto por el bot
 │   ├── config.json          Tus cambios de configuración
+│   ├── photo-queue.json     Fotos pendientes de subir a la hoja
+│   ├── photos-log.jsonl     Registro por foto (diagnóstico)
 │   └── backups/             Copias de config.json
 ├── public/                  Interfaz web (HTML/CSS/JS)
 ├── scripts/
@@ -364,6 +383,9 @@ Y vuelve a intentarlo. Si el bot no arranca tras actualizar, el supervisor resta
 
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
+
+**Faltan fotos en la hoja o en el visor.**
+Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar pendientes**. Si `noDescifradas > 0`, WhatsApp no entregó la clave de ese mensaje (direcciones LID) y esa foto no se puede recuperar: hay que reenviarla al grupo. Recuerda que la **Fecha** de la hoja es la del inicio de la ráfaga, así que varias tandas pueden compartir fila: compara **Cantidad**, no el número de filas.
 
 ---
 

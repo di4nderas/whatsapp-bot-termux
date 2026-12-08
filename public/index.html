@@ -363,12 +363,18 @@
         <div class="card">
           <div class="card-head">
             <h2>Estado del archivo</h2>
-            <button id="btnFlushPhotos" class="btn small" type="button">
-              Enviar pendientes
-            </button>
+            <div class="row gap">
+              <button id="btnPhotoDiagnostico" class="btn small" type="button">
+                Diagnóstico
+              </button>
+              <button id="btnFlushPhotos" class="btn small" type="button">
+                Enviar pendientes
+              </button>
+            </div>
           </div>
           <div id="photosStatus" class="stats"></div>
           <div id="photosBatchList" class="photo-batch-list"></div>
+          <pre id="photosDiagnostico" class="photo-diagnostico hidden"></pre>
         </div>
 
         <div class="row gap wrap">

@@ -664,6 +664,53 @@ async function flushPhotos() {
   }
 }
 
+function formatPhotoDiagnostico(data) {
+  const hoy = data?.hoy || {};
+  const lines = [
+    `Día ${data?.dia || "—"}`,
+    `Recibidas: ${hoy.recibidas ?? 0} · Subidas: ${hoy.subidas ?? 0} · Fallidas: ${hoy.fallidas ?? 0}`,
+    `Pendientes en cola: ${hoy.pendientes ?? 0} · Sin descifrar: ${hoy.noDescifradas ?? 0}`,
+    `Archivo de cola: ${data?.cola?.archivo ? "sí (quedan fotos esperando)" : "no (cola vacía)"}`,
+  ];
+
+  const sinDescifrar = data?.noDescifradas;
+  if (sinDescifrar?.total) {
+    lines.push("", `⚠️ Mensajes que WhatsApp no pudo descifrar: ${sinDescifrar.total}`);
+    for (const item of (sinDescifrar.last || []).slice(0, 5)) {
+      lines.push(`  ${new Date(item.at).toLocaleTimeString()} · ${item.detalle || ""}`);
+    }
+  }
+
+  const ultimos = (data?.ultimos || []).slice(0, 15);
+  if (ultimos.length) {
+    lines.push("", "Últimos movimientos:");
+    for (const item of ultimos) {
+      const hora = new Date(item.at).toLocaleTimeString();
+      const quien = item.sender || "";
+      const grupo = item.group ? ` · ${item.group}` : "";
+      const extra = item.error ? ` · ${item.error}` : "";
+      lines.push(`${hora} ${item.state}${quien ? ` · ${quien}` : ""}${grupo}${extra}`);
+    }
+  } else {
+    lines.push("", "Todavía no hay fotos registradas hoy.");
+  }
+
+  return lines.join("\n");
+}
+
+async function showPhotoDiagnostico() {
+  const box = $("photosDiagnostico");
+  if (!box) return;
+  box.classList.remove("hidden");
+  box.textContent = "Consultando…";
+  try {
+    const data = await api("/api/photos/diagnostico");
+    box.textContent = formatPhotoDiagnostico(data);
+  } catch (error) {
+    box.textContent = `No se pudo obtener el diagnóstico: ${error.message}`;
+  }
+}
+
 async function openChat(chat) {
   state.activeChat = chat;
   $("chatModalName").textContent = chat.name || chat.phone || chat.id;
@@ -953,6 +1000,9 @@ function bindEvents() {
   );
   $("btnFlushPhotos").addEventListener("click", () => {
     flushPhotos().catch((error) => toast(error.message, "error"));
+  });
+  $("btnPhotoDiagnostico").addEventListener("click", () => {
+    showPhotoDiagnostico().catch((error) => toast(error.message, "error"));
   });
   $("btnSavePhotos").addEventListener("click", async () => {
     try {

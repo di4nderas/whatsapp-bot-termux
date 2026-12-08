@@ -131,6 +131,7 @@ export class WhatsAppBot extends EventEmitter {
     this.waLogger = createLogger({
       level: process.env.BAILEYS_LOG_LEVEL || "warn",
       history: logger.history,
+      onLog: (entry) => this.onBaileysLog(entry),
     });
 
     this.socket = null;
@@ -147,6 +148,8 @@ export class WhatsAppBot extends EventEmitter {
     this.startedAt = null;
     this.reconnectAttempt = 0;
     this.reconnectTimer = null;
+    this.lastDecryptAt = 0;
+    this.lastDecryptWarnAt = 0;
     this.connecting = false;
     this.connectPromise = null;
     this.stopped = true;
@@ -254,6 +257,30 @@ export class WhatsAppBot extends EventEmitter {
       level,
       message,
     });
+  }
+
+  /**
+   * Baileys avisa "failed to decrypt message" cuando no tiene la clave de
+   * sesión de un mensaje (habitual con las direcciones LID de los grupos).
+   * Antes se perdía en silencio; ahora queda contado y visible.
+   */
+  onBaileysLog(entry) {
+    const text = String(entry?.message || "");
+    if (!/failed to decrypt|NO_SESSION|transactWith failed/i.test(text)) return;
+
+    // El mismo fallo genera dos líneas seguidas: se cuenta una sola vez.
+    const now = Date.now();
+    if (now - this.lastDecryptAt >= 3000) {
+      this.lastDecryptAt = now;
+      this.photoArchive?.noteUndecryptable(text);
+    }
+
+    if (now - this.lastDecryptWarnAt < 60000) return;
+    this.lastDecryptWarnAt = now;
+    this.emitLog(
+      "warn",
+      "WhatsApp no pudo descifrar un mensaje (clave de sesión LID): se descartó. Si era una foto, no se archivó.",
+    );
   }
 
   async connect() {
