@@ -148,6 +148,10 @@ export function createServer({ config, logger, bot, ai, store, updates, schedule
     response.json({ chats: store.list() });
   });
 
+  app.get("/api/groups", async (_request, response) => {
+    response.json({ groups: await bot.listGroups() });
+  });
+
   app.get("/api/chats/:jid/messages", (request, response) => {
     response.json({ messages: store.messagesFor(request.params.jid) });
   });

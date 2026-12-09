@@ -41,6 +41,7 @@ async function main() {
     resolveName: (jid) =>
       jid.endsWith("@g.us") ? bot.resolveGroupName(jid) : store.nameFor(jid),
     onLog: (level, message) => bot.emitLog(level, message),
+    countryCode: config.scheduler?.countryCode || "",
   });
   await scheduler.load();
   scheduler.start();
@@ -56,6 +57,7 @@ async function main() {
     onConfigChange: (next) => {
       bot.setConfig(next);
       ai.setConfig(next);
+      scheduler.setConfig(next);
     },
   });
 

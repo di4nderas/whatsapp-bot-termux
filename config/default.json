@@ -68,5 +68,8 @@
   "updates": {
     "autoCheck": true,
     "checkIntervalHours": 6
+  },
+  "scheduler": {
+    "countryCode": "51"
   }
 }

@@ -152,6 +152,7 @@ export function normalizeConfig(raw, defaults) {
   const access = merged.access || {};
   const photos = merged.photos || {};
   const updates = merged.updates || {};
+  const scheduler = merged.scheduler || {};
 
   return {
     botName: asString(merged.botName, "Asistente", 60).trim() || "Asistente",
@@ -208,6 +209,9 @@ export function normalizeConfig(raw, defaults) {
     updates: {
       autoCheck: asBoolean(updates.autoCheck, true),
       checkIntervalHours: asNumber(updates.checkIntervalHours, 6, 1, 168),
+    },
+    scheduler: {
+      countryCode: asString(scheduler.countryCode, "51", 4).replace(/\D/g, "").slice(0, 4),
     },
   };
 }

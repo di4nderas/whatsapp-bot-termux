@@ -35,6 +35,7 @@ const state = {
   config: null,
   bot: null,
   chats: [],
+  groups: [],
   updates: null,
   lastUpdate: null,
   activeChat: null,
@@ -285,6 +286,7 @@ function renderConfig() {
 
   $("updatesAutoCheck").checked = config.updates?.autoCheck !== false;
   $("updatesInterval").value = config.updates?.checkIntervalHours ?? 6;
+  $("schedulerCountry").value = config.scheduler?.countryCode ?? "51";
 
   $("aiEnabled").checked = Boolean(config.ai?.enabled);
   $("aiBaseUrl").value = config.ai?.baseUrl || "http://127.0.0.1:11434";
@@ -360,6 +362,10 @@ function collectConfig() {
     updates: {
       autoCheck: $("updatesAutoCheck").checked,
       checkIntervalHours: Number($("updatesInterval").value) || 6,
+    },
+    scheduler: {
+      ...(base.scheduler || {}),
+      countryCode: $("schedulerCountry").value.replace(/\D/g, "").slice(0, 4),
     },
     ai: collectAi(),
     photos: {
@@ -454,7 +460,7 @@ async function loadChats() {
 function renderChats() {
   const list = $("chatList");
   list.innerHTML = "";
-  renderScheduledTargets();
+  renderScheduledGroups();
   if (!state.chats.length) {
     list.innerHTML =
       '<div class="empty">Aún no hay conversaciones. Escribe a un número abajo.</div>';
@@ -789,20 +795,40 @@ function renderScheduled(items) {
 
 async function loadScheduled() {
   const data = await api("/api/programados");
-  renderScheduledTargets();
+  renderScheduledGroups();
   renderScheduled(data.items || []);
 }
 
-function renderScheduledTargets() {
-  const list = $("scheduledTargets");
-  if (!list) return;
-  list.innerHTML = state.chats
-    .map((chat) => {
-      const label = chat.name || chat.phone || chat.id;
-      const suffix = chat.isGroup ? " (grupo)" : "";
-      return `<option value="${escapeHtml(chat.id)}">${escapeHtml(label + suffix)}</option>`;
-    })
-    .join("");
+function renderScheduledGroups() {
+  const select = $("scheduledGroup");
+  if (!select) return;
+  const current = select.value;
+  const groups = new Map();
+  for (const chat of state.chats) {
+    if (chat.isGroup) groups.set(chat.id, chat.name || chat.id);
+  }
+  for (const group of state.groups) {
+    groups.set(group.id, group.name || group.id);
+  }
+  const entries = [...groups.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  const empty = entries.length ? "— Ninguno —" : "— Ninguno (sin grupos cargados) —";
+  select.innerHTML =
+    `<option value="">${empty}</option>` +
+    entries
+      .map(([id, name]) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`)
+      .join("");
+  if (current && groups.has(current)) select.value = current;
+}
+
+async function refreshScheduledGroups(notify = false) {
+  try {
+    const data = await api("/api/groups");
+    state.groups = data.groups || [];
+    renderScheduledGroups();
+  } catch (error) {
+    renderScheduledGroups();
+    if (notify) toast(error.message, "error");
+  }
 }
 
 function syncScheduledType() {
@@ -839,6 +865,17 @@ function initScheduledForm() {
 
 async function createScheduled(event) {
   event.preventDefault();
+  const group = $("scheduledGroup").value;
+  const number = $("scheduledTo").value.trim();
+  if (group && number) {
+    toast("Elige un grupo o un número, no ambos", "error");
+    return;
+  }
+  if (!group && !number) {
+    toast("Elige un grupo o escribe un número", "error");
+    return;
+  }
+
   const type = $("scheduledType").value;
   const schedule = {
     type,
@@ -861,12 +898,14 @@ async function createScheduled(event) {
     await api("/api/programados", {
       method: "POST",
       body: JSON.stringify({
-        to: $("scheduledTo").value.trim(),
+        to: group || number,
         text: $("scheduledText").value.trim(),
         schedule,
       }),
     });
     $("scheduledText").value = "";
+    $("scheduledTo").value = "";
+    $("scheduledGroup").value = "";
     toast("Mensaje programado", "ok");
     await loadScheduled();
   } catch (error) {
@@ -1066,6 +1105,7 @@ function showTab(name) {
   if (name === "programados") {
     initScheduledForm();
     loadScheduled().catch((error) => toast(error.message, "error"));
+    refreshScheduledGroups();
   }
   if (name === "ia") loadAiStatus();
   if (name === "actualizaciones") checkUpdates(false).catch(() => {});
@@ -1174,9 +1214,10 @@ function bindEvents() {
 
   $("scheduledForm").addEventListener("submit", createScheduled);
   $("scheduledType").addEventListener("change", syncScheduledType);
-  $("btnRefreshScheduled").addEventListener("click", () =>
-    loadScheduled().catch((error) => toast(error.message, "error")),
-  );
+  $("btnRefreshScheduled").addEventListener("click", () => {
+    loadScheduled().catch((error) => toast(error.message, "error"));
+    refreshScheduledGroups(true);
+  });
   $("scheduledList").addEventListener("click", async (event) => {
     const cancel = event.target.closest("button[data-cancel]");
     const remove = event.target.closest("button[data-remove]");

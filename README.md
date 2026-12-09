@@ -284,7 +284,7 @@ La pestaña **Programados** envía un mensaje de texto más adelante, a una pers
 
 | Campo | Qué hace |
 |---|---|
-| Destino | Número con código de país (ej. `51987654321`) o grupo elegido de la lista. |
+| Destino | Grupo elegido de la lista o número de persona. Para personas basta con los **9 dígitos** del móvil: se añade el código de país configurado (51 = Perú por defecto). |
 | Mensaje | Hasta 4000 caracteres. |
 | Una sola vez | Fecha y hora exactas. |
 | Todos los días | Hora fija desde una fecha, con fecha final opcional. |
@@ -302,9 +302,11 @@ Cómo funciona:
 - El texto se envía tal cual: no pasa por reglas ni por IA.
 - Solo funciona con la tablet encendida y Termux vivo. Si Android mata Termux, no se envía hasta que vuelva a arrancar.
 
-Para grupos, el bot debe seguir siendo miembro. Si el grupo no aparece en la lista de destinos, copia su código (`...@g.us`) desde la pestaña **Chats**.
+Para grupos, el bot debe seguir siendo miembro. El desplegable se llena con **todos los grupos** en los que participa el número del bot (necesita estar conectado); el botón **Actualizar** los vuelve a leer. Si WhatsApp está desconectado, aparecen solo los grupos que el bot ya vio.
 
-La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/programados/:id/cancelar` y `DELETE /api/programados/:id`.
+El número de persona se puede escribir de tres formas: `940484142` (9 dígitos, se añade el código de país), `51940484142` (completo) o `+51 940 484 142`. El código de país se cambia en **Ajustes → Mensajes programados**; si lo dejas vacío, hay que escribir siempre el número completo.
+
+La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/programados/:id/cancelar`, `DELETE /api/programados/:id` y `GET /api/groups`.
 
 ---
 

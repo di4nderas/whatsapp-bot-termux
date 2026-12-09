@@ -138,17 +138,25 @@
           <h2>Nuevo mensaje programado</h2>
           <form id="scheduledForm" class="stack">
             <label>
-              Destino
+              Grupo (opcional)
+              <select id="scheduledGroup">
+                <option value="">— Ninguno —</option>
+              </select>
+            </label>
+
+            <label>
+              Número de persona (opcional)
               <input
                 id="scheduledTo"
-                list="scheduledTargets"
-                placeholder="51987654321 o 120363…@g.us"
+                type="tel"
+                inputmode="numeric"
+                placeholder="9 dígitos, ej. 940484142"
               />
-              <datalist id="scheduledTargets"></datalist>
             </label>
-            <p class="muted small">
-              Persona: número con código de país, sin el 0 inicial. Grupo: elígelo de la
-              lista o copia su código desde la pestaña <strong>Chats</strong>.
+            <p class="muted small" id="scheduledTargetsHint">
+              Elige un grupo <strong>o</strong> escribe un número, no ambos. Al número de
+              9 dígitos se le añade el código de país (51 por defecto, se cambia en
+              Ajustes).
             </p>
 
             <label>
@@ -518,6 +526,17 @@
           <label>Chats permitidos <textarea id="allowedChats" rows="2"></textarea></label>
           <label>Chats bloqueados <textarea id="blockedChats" rows="2"></textarea></label>
           <label>Modo humano (no responde) <textarea id="humanModeChats" rows="2"></textarea></label>
+        </div>
+        <div class="card">
+          <h2>Mensajes programados</h2>
+          <label>
+            Código de país para números sin prefijo
+            <input id="schedulerCountry" type="tel" inputmode="numeric" maxlength="4" placeholder="51" />
+          </label>
+          <p class="muted small">
+            Si al programar escribes solo los 9 dígitos del móvil, se añade este código
+            (51 = Perú). Déjalo vacío para exigir siempre el número completo.
+          </p>
         </div>
         <div class="card">
           <h2>Actualizaciones</h2>

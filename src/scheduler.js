@@ -8,6 +8,40 @@ const MAX_ITEMS = 500;
 const MAX_TEXT = 4000;
 const WEEKDAYS = new Set([0, 1, 2, 3, 4, 5, 6]);
 
+/**
+ * Convierte lo que escribe el usuario en un JID. Si escribe solo el número
+ * local de 9 dígitos, se le añade el código de país (51 por defecto).
+ */
+function normalizeDestination(value, countryCode = "") {
+  const text = String(value ?? "").trim();
+  if (!text) throw new TypeError("Indica el destino (número o grupo)");
+  if (text.includes("@")) return text;
+
+  const digits = text.replace(/\D/g, "").replace(/^0+/, "");
+  if (!digits) throw new TypeError("Indica el número del destinatario");
+
+  const hasCountryCode = Boolean(countryCode) && digits.startsWith(countryCode);
+  let full = digits;
+  if (countryCode && !hasCountryCode) {
+    if (/^\d{9}$/.test(digits)) {
+      full = `${countryCode}${digits}`;
+    } else if (digits.length < 10) {
+      throw new TypeError(
+        "Escribe los 9 dígitos del móvil o el número completo con código de país",
+      );
+    }
+  }
+
+  if (!/^\d{8,15}$/.test(full)) {
+    throw new TypeError(
+      countryCode
+        ? "Escribe los 9 dígitos del móvil o el número completo con código de país"
+        : "Escribe el número con código de país, solo dígitos (8 a 15)",
+    );
+  }
+  return `${full}@s.whatsapp.net`;
+}
+
 function pad(value) {
   return String(value).padStart(2, "0");
 }
@@ -117,7 +151,7 @@ function normalizeSchedule(input) {
 }
 
 export class Scheduler {
-  constructor({ file, logger, send, resolveName, onLog }) {
+  constructor({ file, logger, send, resolveName, onLog, countryCode = "" }) {
     this.file = file;
     this.logger = logger;
     this.send = send;
@@ -126,6 +160,13 @@ export class Scheduler {
     this.items = [];
     this.timer = null;
     this.ticking = false;
+    this.countryCode = String(countryCode ?? "").replace(/\D/g, "").slice(0, 4);
+  }
+
+  setConfig(config) {
+    this.countryCode = String(config?.scheduler?.countryCode ?? "")
+      .replace(/\D/g, "")
+      .slice(0, 4);
   }
 
   async load() {
@@ -183,15 +224,7 @@ export class Scheduler {
     if (!text) throw new TypeError("Escribe el mensaje");
     if (text.length > MAX_TEXT) throw new TypeError(`El mensaje supera los ${MAX_TEXT} caracteres`);
 
-    let jid = String(input?.to || "").trim();
-    if (!jid) throw new TypeError("Indica el destino (número o grupo)");
-    if (!jid.includes("@")) {
-      const digits = jid.replace(/\D/g, "");
-      if (!/^\d{8,15}$/.test(digits)) {
-        throw new TypeError("Escribe el número con código de país, solo dígitos (8 a 15)");
-      }
-      jid = `${digits}@s.whatsapp.net`;
-    }
+    const jid = normalizeDestination(input?.to, this.countryCode);
 
     const pendientes = this.items.filter((item) => item.status === "pendiente").length;
     if (pendientes >= MAX_ITEMS) {
