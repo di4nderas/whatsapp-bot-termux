@@ -30,6 +30,7 @@ export function createServer({
   store,
   updates,
   scheduler,
+  security,
   attachmentsDir = path.join(DATA_DIR, "adjuntos"),
   onConfigChange,
 }) {
@@ -59,6 +60,63 @@ export function createServer({
 
   app.get("/api/health", (_request, response) => {
     response.json({ status: "ok", uptime: Math.floor((Date.now() - bootedAt) / 1000) });
+  });
+
+  app.get("/api/auth/estado", (request, response) => {
+    response.json({
+      enabled: security.enabled,
+      authenticated: security.isAuthenticated(request),
+    });
+  });
+
+  app.post("/api/auth/login", async (request, response) => {
+    const result = await security.login(request.body?.pin);
+    if (!result.ok) {
+      if (result.retryAfterMs) {
+        response.setHeader("Retry-After", Math.ceil(result.retryAfterMs / 1000));
+      }
+      response.status(401).json({
+        error: result.error,
+        retryAfterMs: result.retryAfterMs || 0,
+        remaining: result.remaining,
+      });
+      return;
+    }
+    security.attachCookie(response);
+    response.json({ ok: true });
+  });
+
+  app.post("/api/auth/logout", (_request, response) => {
+    security.clearCookie(response);
+    response.json({ ok: true });
+  });
+
+  app.use((request, response, next) => {
+    if (security.allow(request)) {
+      next();
+      return;
+    }
+    if (request.path.startsWith("/api/")) {
+      response.status(401).json({ error: "Introduce el PIN para continuar", auth: false });
+      return;
+    }
+    response
+      .status(401)
+      .set("Cache-Control", "no-store")
+      .type("html")
+      .send(security.loginPage());
+  });
+
+  app.post("/api/auth/pin", async (request, response) => {
+    await security.setPin(request.body?.currentPin, request.body?.newPin);
+    security.attachCookie(response);
+    response.json({ ok: true, enabled: true });
+  });
+
+  app.post("/api/auth/pin/remove", async (request, response) => {
+    await security.removePin(request.body?.currentPin);
+    security.clearCookie(response);
+    response.json({ ok: true, enabled: false });
   });
 
   app.get("/api/state", (_request, response) => {

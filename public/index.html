@@ -558,6 +558,53 @@
           </p>
         </div>
         <div class="card">
+          <div class="card-head">
+            <h2>Seguridad</h2>
+            <span id="pinBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            PIN de 4 dígitos para abrir esta interfaz. Protege la página y la API del
+            bot; no cambia la seguridad de WhatsApp ni la de la tablet.
+          </p>
+          <label class="hidden" id="pinCurrentBox">
+            PIN actual
+            <input
+              id="pinCurrent"
+              type="password"
+              inputmode="numeric"
+              maxlength="4"
+              autocomplete="off"
+            />
+          </label>
+          <div class="grid2">
+            <label>
+              PIN nuevo
+              <input
+                id="pinNew"
+                type="password"
+                inputmode="numeric"
+                maxlength="4"
+                autocomplete="off"
+              />
+            </label>
+            <label>
+              Repetir PIN
+              <input
+                id="pinRepeat"
+                type="password"
+                inputmode="numeric"
+                maxlength="4"
+                autocomplete="off"
+              />
+            </label>
+          </div>
+          <div class="row gap wrap">
+            <button id="btnSavePin" class="btn primary" type="button">Guardar PIN</button>
+            <button id="btnRemovePin" class="btn danger hidden" type="button">Quitar PIN</button>
+            <button id="btnPinLogout" class="btn hidden" type="button">Cerrar sesión</button>
+          </div>
+        </div>
+        <div class="card">
           <h2>Actualizaciones</h2>
           <label class="check">
             <input id="updatesAutoCheck" type="checkbox" /> Comprobar automáticamente

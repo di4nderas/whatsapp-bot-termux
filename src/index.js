@@ -6,6 +6,7 @@ import { ChatStore } from "./chat-store.js";
 import { DATA_DIR, ROOT_DIR, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { Scheduler } from "./scheduler.js";
+import { Security } from "./security.js";
 import { createServer } from "./server.js";
 import { Updates, bootGuard, markHealthy } from "./updates.js";
 import { WhatsAppBot } from "./whatsapp.js";
@@ -25,6 +26,13 @@ async function main() {
   const config = await loadConfig();
   const store = new ChatStore({ file: path.join(DATA_DIR, "chats.json"), logger });
   await store.load();
+
+  const security = new Security({
+    file: path.join(DATA_DIR, "seguridad.json"),
+    logger,
+  });
+  await security.load();
+  if (security.enabled) logger.info("PIN de acceso activo");
 
   const ai = new AiClient({ config, logger });
   const bot = new WhatsAppBot({
@@ -70,6 +78,7 @@ async function main() {
     store,
     updates,
     scheduler,
+    security,
     attachmentsDir,
     onConfigChange: (next) => {
       bot.setConfig(next);

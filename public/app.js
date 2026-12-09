@@ -48,6 +48,7 @@ const state = {
   linkMode: "qr",
   pairingLoading: false,
   previewUrl: null,
+  security: { enabled: false, authenticated: true },
 };
 
 const STATUS = {
@@ -87,6 +88,10 @@ async function api(path, options = {}) {
     );
   }
   const raw = await response.text();
+  if (response.status === 401) {
+    window.location.replace("/");
+    throw new Error("Sesión cerrada. Introduce el PIN.");
+  }
   let data = null;
   try {
     data = raw ? JSON.parse(raw) : null;
@@ -398,6 +403,95 @@ async function saveConfig(message = "Guardado") {
   state.config = data.config;
   renderConfig();
   toast(message, "ok");
+}
+
+function applySecurity(status) {
+  state.security = {
+    enabled: Boolean(status?.enabled),
+    authenticated: Boolean(status?.authenticated),
+  };
+  const badge = $("pinBadge");
+  if (badge) {
+    badge.textContent = state.security.enabled ? "Activo" : "Sin PIN";
+    badge.className = `badge ${state.security.enabled ? "ok" : ""}`;
+  }
+  $("pinCurrentBox")?.classList.toggle("hidden", !state.security.enabled);
+  $("btnRemovePin")?.classList.toggle("hidden", !state.security.enabled);
+  $("btnPinLogout")?.classList.toggle("hidden", !state.security.enabled);
+  if ($("pinCurrent")) $("pinCurrent").value = "";
+  if ($("pinNew")) $("pinNew").value = "";
+  if ($("pinRepeat")) $("pinRepeat").value = "";
+}
+
+async function refreshSecurity() {
+  try {
+    applySecurity(await api("/api/auth/estado"));
+  } catch {
+    /* si falla, se deja como está */
+  }
+}
+
+function pinValue(id) {
+  return $(id).value.replace(/\D/g, "").slice(0, 4);
+}
+
+async function savePin() {
+  const enabled = Boolean(state.security?.enabled);
+  const currentPin = enabled ? pinValue("pinCurrent") : "";
+  const newPin = pinValue("pinNew");
+  const repeat = pinValue("pinRepeat");
+
+  if (!/^\d{4}$/.test(newPin)) {
+    toast("El PIN debe tener 4 dígitos", "error");
+    return;
+  }
+  if (newPin !== repeat) {
+    toast("Los PIN no coinciden", "error");
+    return;
+  }
+  if (enabled && !/^\d{4}$/.test(currentPin)) {
+    toast("Escribe el PIN actual", "error");
+    return;
+  }
+
+  try {
+    await api("/api/auth/pin", {
+      method: "POST",
+      body: JSON.stringify({ currentPin, newPin }),
+    });
+    toast(enabled ? "PIN actualizado" : "PIN activado", "ok");
+    await refreshSecurity();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function removePin() {
+  const currentPin = pinValue("pinCurrent");
+  if (!/^\d{4}$/.test(currentPin)) {
+    toast("Escribe el PIN actual para quitarlo", "error");
+    return;
+  }
+  if (!confirm("¿Quitar el PIN? La interfaz quedará accesible sin contraseña.")) return;
+  try {
+    await api("/api/auth/pin/remove", {
+      method: "POST",
+      body: JSON.stringify({ currentPin }),
+    });
+    toast("PIN desactivado", "ok");
+    await refreshSecurity();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function logoutPin() {
+  try {
+    await api("/api/auth/logout", { method: "POST", body: "{}" });
+  } catch {
+    /* da igual: se recarga igualmente */
+  }
+  window.location.replace("/");
 }
 
 function renderRules() {
@@ -931,6 +1025,10 @@ async function uploadScheduledFile(file) {
     data = await response.json();
   } catch {
     data = null;
+  }
+  if (response.status === 401) {
+    window.location.replace("/");
+    throw new Error("Sesión cerrada. Introduce el PIN.");
   }
   if (!response.ok) throw new Error(data?.error || "No se pudo subir el archivo");
   return data.attachment;
@@ -1544,6 +1642,16 @@ function bindEvents() {
     }
   });
 
+  $("btnSavePin").addEventListener("click", () => {
+    savePin().catch((error) => toast(error.message, "error"));
+  });
+  $("btnRemovePin").addEventListener("click", () => {
+    removePin().catch((error) => toast(error.message, "error"));
+  });
+  $("btnPinLogout").addEventListener("click", () => {
+    logoutPin();
+  });
+
   $("btnResetConfig").addEventListener("click", async () => {
     if (!confirm("¿Restaurar la configuración por defecto del repositorio?")) return;
     try {
@@ -1623,6 +1731,7 @@ async function init() {
 
     await loadChats();
     loadLogs().catch(() => {});
+    refreshSecurity();
   } catch (error) {
     toast(`No se pudo cargar el estado: ${error.message}`, "error");
   }

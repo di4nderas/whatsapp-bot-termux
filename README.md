@@ -3,7 +3,7 @@
 Bot de WhatsApp que corre **dentro de una tablet o teléfono Android**, sin PC y sin servidor en la nube. Usa [Baileys](https://github.com/WhiskeySockets/Baileys) para la conexión, una interfaz web local para controlarlo y **Ollama** para IA local.
 
 - Se vincula por **QR** o por **código de teléfono**.
-- La interfaz se abre en el navegador de la propia tablet: `http://127.0.0.1:8080`.
+- La interfaz se abre en el navegador de la propia tablet: `http://127.0.0.1:8080`. Se puede proteger con un **PIN de 4 dígitos**.
 - Reglas deterministas primero; IA local solo cuando hace falta.
 - Se actualiza con `git pull` desde su propia interfaz, con copia de seguridad y vuelta atrás automática.
 - Todo se guarda en la tablet: credenciales, configuración e historial.
@@ -314,7 +314,30 @@ La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/
 
 ---
 
-## 9. Estructura del proyecto
+## 9. PIN de acceso (opcional)
+
+La interfaz puede pedir un **PIN de 4 dígitos** antes de mostrar nada. Es opcional: si no hay PIN configurado, todo funciona como hasta ahora.
+
+- Se activa en **Ajustes → Seguridad**: escribe el PIN nuevo dos veces y pulsa **Guardar PIN**.
+- Al activarlo, esa misma sesión queda abierta; cualquier otro navegador verá la pantalla del PIN, y la API responderá `401` hasta iniciar sesión.
+- La sesión dura **12 horas**. El botón **Cerrar sesión** la termina en ese navegador.
+- Tras **5 intentos fallidos** hay una espera que empieza en 30 s y crece hasta 5 min.
+- El PIN se guarda **cifrado con hash** (scrypt) en `data/seguridad.json`; nunca en texto plano.
+- Para **cambiarlo** o **quitarlo** se pide el PIN actual.
+- Si lo olvidas: con acceso a la tablet, borra el archivo y reinicia el bot. El PIN vuelve a estar desactivado.
+
+```bash
+rm ~/whatsapp-bot/data/seguridad.json
+kill "$(cat ~/whatsapp-bot/data/bot.pid)" 2>/dev/null; bash ~/whatsapp-bot/scripts/launch.sh
+```
+
+El PIN protege la página y la API del bot. **No cifra** los datos locales ni sustituye la seguridad de la tablet o de la cuenta de WhatsApp. La interfaz escucha en `127.0.0.1`; si algún día la expones fuera de la tablet, pon HTTPS delante (la cookie no lleva `Secure` porque en local no hay TLS).
+
+La API: `GET /api/auth/estado`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/pin` y `POST /api/auth/pin/remove`.
+
+---
+
+## 10. Estructura del proyecto
 
 ```
 termux/
@@ -325,6 +348,7 @@ termux/
 │   ├── config.json          Tus cambios de configuración
 │   ├── photo-queue.json     Fotos pendientes de subir a la hoja
 │   ├── photos-log.jsonl     Registro por foto (diagnóstico)
+│   ├── seguridad.json       PIN de acceso (hash scrypt; nunca el PIN)
 │   ├── programados.json     Mensajes programados (texto y adjuntos)
 │   ├── adjuntos/            Fotos y audios de los mensajes programados
 │   └── backups/             Copias de config.json
@@ -341,6 +365,7 @@ termux/
 │   ├── photo-archive.js     Fotos → Telegram → Google Sheets (webhook)
 │   ├── scheduler.js         Mensajes programados (único, diario, semanal)
 │   ├── attachments.js       Validación y almacenamiento de fotos y audios
+│   ├── security.js          PIN de acceso, sesión y bloqueo por intentos
 │   ├── ai.js                Cliente de Ollama
 │   ├── rules.js             Motor de reglas
 │   ├── chat-store.js        Historial local
@@ -358,7 +383,7 @@ termux/
 
 ---
 
-## 10. Comandos útiles
+## 11. Comandos útiles
 
 ```bash
 # arrancar en segundo plano y abrir la interfaz
@@ -388,7 +413,7 @@ kill "$(cat ~/whatsapp-bot/data/bot.pid)"
 
 ---
 
-## 11. Solución de problemas
+## 12. Solución de problemas
 
 **El bot se cae al rato o al cerrar Termux.**
 Activa el wakelock (`termux-wake-lock`, lo hace el arranque), quita la optimización de batería a Termux y, en Android 12+, desactiva el *phantom process killer*. Sin PC se puede hacer con depuración inalámbrica y `android-tools` en Termux; si no, con ADB desde un PC una vez:
@@ -427,6 +452,12 @@ Mira la pestaña **Programados**: si está **Expirado**, la tablet estaba apagad
 **Un mensaje programado con foto o audio falla.**
 Comprueba el formato y el tamaño: foto JPG/PNG/WEBP hasta 5 MB, audio MP3/OGG/M4A hasta 16 MB. Si el aviso dice que el adjunto ya no existe, vuelve a subirlo (los archivos están en `data/adjuntos/` y se borran al eliminar el programado). Para nota de voz, el formato más compatible es OGG.
 
+**Olvidé el PIN de la interfaz.**
+Con acceso a la tablet, borra `data/seguridad.json` y reinicia el bot: el PIN queda desactivado. No hay recuperación desde la propia interfaz, a propósito.
+
+**La interfaz pide el PIN una y otra vez.**
+La sesión caduca a las 12 h y se pierde si cierras el navegador o borras sus datos. Si el PIN es correcto pero vuelve a pedirlo, comprueba que la hora de la tablet es la correcta (el vencimiento se calcula con la hora local). Durante 5 intentos fallidos hay una espera de 30 s que crece hasta 5 min.
+
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
 
@@ -435,19 +466,20 @@ Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar
 
 ---
 
-## 12. Límites y riesgos
+## 13. Límites y riesgos
 
 - **Cliente no oficial:** riesgo real de restricción. Número secundario, volumen bajo, sin envíos masivos.
 - **Passkey:** algunas cuentas la exigen al vincular; ni Baileys ni whatsapp-web.js la soportan.
 - **Android puede matar el proceso** aunque haya wakelock. Es la parte más frágil de esta arquitectura. Por eso existen el supervisor y Termux:Boot.
 - **Historial:** el bot solo ve los mensajes que llegan mientras está conectado. No descarga el historial completo de WhatsApp.
 - **IA local:** calidad y velocidad dependen del modelo y del hardware. No es comparable a un modelo grande en la nube.
+- **PIN:** protege el acceso casual a la interfaz, pero los datos y la sesión de WhatsApp siguen guardados sin cifrar en la tablet. No sustituye bloquear el dispositivo ni la verificación en dos pasos de WhatsApp.
 - **Google Play** rechaza apps que automatizan WhatsApp. Distribución por APK/sideload o F-Droid.
 - Si el uso es comercial o regulado, la vía correcta es la **Cloud API oficial de Meta** (sin QR y con plantillas aprobadas).
 
 ---
 
-## 13. Ideas para ampliar
+## 14. Ideas para ampliar
 
 - Webhook a un CRM.
 - Archivar también vídeos (con el límite de 20 MB de la API de Telegram).
