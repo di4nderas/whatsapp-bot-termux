@@ -15,7 +15,7 @@ import {
 } from "./config.js";
 import { lastUpdateInfo } from "./updates.js";
 
-export function createServer({ config, logger, bot, ai, store, updates, onConfigChange }) {
+export function createServer({ config, logger, bot, ai, store, updates, scheduler, onConfigChange }) {
   const app = express();
   const clients = new Set();
   const bootedAt = Date.now();
@@ -155,6 +155,23 @@ export function createServer({ config, logger, bot, ai, store, updates, onConfig
   app.post("/api/messages", async (request, response) => {
     const result = await bot.sendText(request.body?.to, request.body?.text);
     response.status(201).json(result);
+  });
+
+  app.get("/api/programados", (_request, response) => {
+    response.json({ items: scheduler.list() });
+  });
+
+  app.post("/api/programados", async (request, response) => {
+    const item = await scheduler.create(request.body || {});
+    response.status(201).json(item);
+  });
+
+  app.post("/api/programados/:id/cancelar", async (request, response) => {
+    response.json(await scheduler.cancel(request.params.id));
+  });
+
+  app.delete("/api/programados/:id", async (request, response) => {
+    response.json(await scheduler.remove(request.params.id));
   });
 
   app.get("/api/photos/groups", async (_request, response) => {

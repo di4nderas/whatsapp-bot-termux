@@ -12,6 +12,24 @@ const PHOTO_HEADERS = [
   "Última actualización",
 ];
 
+const WEEKDAY_LABELS = [
+  { value: 1, label: "L" },
+  { value: 2, label: "M" },
+  { value: 3, label: "X" },
+  { value: 4, label: "J" },
+  { value: 5, label: "V" },
+  { value: 6, label: "S" },
+  { value: 0, label: "D" },
+];
+
+const SCHEDULED_STATUS = {
+  pendiente: { text: "Pendiente", cls: "warn" },
+  enviado: { text: "Enviado", cls: "ok" },
+  cancelado: { text: "Cancelado", cls: "" },
+  expirado: { text: "Expirado", cls: "" },
+  fallido: { text: "Fallido", cls: "bad" },
+};
+
 const state = {
   app: null,
   config: null,
@@ -436,6 +454,7 @@ async function loadChats() {
 function renderChats() {
   const list = $("chatList");
   list.innerHTML = "";
+  renderScheduledTargets();
   if (!state.chats.length) {
     list.innerHTML =
       '<div class="empty">Aún no hay conversaciones. Escribe a un número abajo.</div>';
@@ -711,6 +730,150 @@ async function showPhotoDiagnostico() {
   }
 }
 
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("es", { dateStyle: "short", timeStyle: "short" });
+}
+
+function describeSchedule(schedule) {
+  if (!schedule) return "";
+  const margin = Number(schedule.windowMinutes) || 0;
+  if (schedule.type === "once") {
+    return `Una vez · ${formatDateTime(schedule.at)} · margen ${margin} min`;
+  }
+  const when = schedule.type === "daily" ? "Diario" : "Semanal";
+  const days =
+    schedule.type === "weekly"
+      ? ` · ${(schedule.days || [])
+          .map((value) => WEEKDAY_LABELS.find((day) => day.value === value)?.label || "?")
+          .join(" ")}`
+      : "";
+  const until = schedule.until ? ` · hasta ${schedule.until}` : "";
+  return `${when} · ${schedule.time}${days} · desde ${schedule.date}${until} · margen ${margin} min`;
+}
+
+function renderScheduled(items) {
+  const list = $("scheduledList");
+  if (!list) return;
+  if (!items.length) {
+    list.innerHTML = '<p class="muted small">No hay mensajes programados.</p>';
+    return;
+  }
+  list.innerHTML = items
+    .map((item) => {
+      const status = SCHEDULED_STATUS[item.status] || { text: item.status, cls: "" };
+      const target = item.target?.name || item.target?.jid || "—";
+      const next = item.nextAt ? formatDateTime(item.nextAt) : "—";
+      return `<div class="scheduled-item">
+        <div class="scheduled-head">
+          <strong>${escapeHtml(target)}</strong>
+          <span class="badge ${status.cls}">${escapeHtml(status.text)}</span>
+        </div>
+        <p class="scheduled-text">${escapeHtml(item.text)}</p>
+        <small class="muted">${escapeHtml(describeSchedule(item.schedule))}</small>
+        <small class="muted">Próximo envío: ${escapeHtml(next)} · Enviados: ${item.sentCount ?? 0}</small>
+        ${item.lastError ? `<small class="muted">Último aviso: ${escapeHtml(item.lastError)}</small>` : ""}
+        <div class="row gap">
+          ${
+            item.status === "pendiente"
+              ? `<button class="btn small" data-cancel="${item.id}" type="button">Cancelar</button>`
+              : ""
+          }
+          <button class="btn small danger" data-remove="${item.id}" type="button">Eliminar</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function loadScheduled() {
+  const data = await api("/api/programados");
+  renderScheduledTargets();
+  renderScheduled(data.items || []);
+}
+
+function renderScheduledTargets() {
+  const list = $("scheduledTargets");
+  if (!list) return;
+  list.innerHTML = state.chats
+    .map((chat) => {
+      const label = chat.name || chat.phone || chat.id;
+      const suffix = chat.isGroup ? " (grupo)" : "";
+      return `<option value="${escapeHtml(chat.id)}">${escapeHtml(label + suffix)}</option>`;
+    })
+    .join("");
+}
+
+function syncScheduledType() {
+  const type = $("scheduledType").value;
+  $("scheduledOnceBox").classList.toggle("hidden", type !== "once");
+  $("scheduledRepeatBox").classList.toggle("hidden", type === "once");
+  $("scheduledDaysBox").classList.toggle("hidden", type !== "weekly");
+}
+
+function initScheduledForm() {
+  const days = $("scheduledDays");
+  if (!days) return;
+  if (!days.childElementCount) {
+    days.innerHTML = WEEKDAY_LABELS.map(
+      (day) =>
+        `<label class="check"><input type="checkbox" value="${day.value}" /> ${day.label}</label>`,
+    ).join("");
+  }
+  const pad = (value) => String(value).padStart(2, "0");
+  const now = new Date();
+  if (!$("scheduledDate").value) {
+    $("scheduledDate").value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+      now.getDate(),
+    )}`;
+  }
+  if (!$("scheduledAt").value) {
+    const at = new Date(now.getTime() + 5 * 60000);
+    $("scheduledAt").value = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(
+      at.getDate(),
+    )}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  }
+  syncScheduledType();
+}
+
+async function createScheduled(event) {
+  event.preventDefault();
+  const type = $("scheduledType").value;
+  const schedule = {
+    type,
+    windowMinutes: Number($("scheduledWindow").value) || 0,
+  };
+  if (type === "once") {
+    schedule.at = $("scheduledAt").value;
+  } else {
+    schedule.time = $("scheduledTime").value;
+    schedule.date = $("scheduledDate").value;
+    schedule.until = $("scheduledUntil").value || null;
+    if (type === "weekly") {
+      schedule.days = [...document.querySelectorAll("#scheduledDays input:checked")].map(
+        (input) => Number(input.value),
+      );
+    }
+  }
+
+  try {
+    await api("/api/programados", {
+      method: "POST",
+      body: JSON.stringify({
+        to: $("scheduledTo").value.trim(),
+        text: $("scheduledText").value.trim(),
+        schedule,
+      }),
+    });
+    $("scheduledText").value = "";
+    toast("Mensaje programado", "ok");
+    await loadScheduled();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
 async function openChat(chat) {
   state.activeChat = chat;
   $("chatModalName").textContent = chat.name || chat.phone || chat.id;
@@ -900,6 +1063,10 @@ function showTab(name) {
   window.scrollTo({ top: 0, behavior: "instant" });
 
   if (name === "chats") loadChats().catch((error) => toast(error.message, "error"));
+  if (name === "programados") {
+    initScheduledForm();
+    loadScheduled().catch((error) => toast(error.message, "error"));
+  }
   if (name === "ia") loadAiStatus();
   if (name === "actualizaciones") checkUpdates(false).catch(() => {});
   if (name === "registro") loadLogs().catch(() => {});
@@ -1003,6 +1170,34 @@ function bindEvents() {
   });
   $("btnPhotoDiagnostico").addEventListener("click", () => {
     showPhotoDiagnostico().catch((error) => toast(error.message, "error"));
+  });
+
+  $("scheduledForm").addEventListener("submit", createScheduled);
+  $("scheduledType").addEventListener("change", syncScheduledType);
+  $("btnRefreshScheduled").addEventListener("click", () =>
+    loadScheduled().catch((error) => toast(error.message, "error")),
+  );
+  $("scheduledList").addEventListener("click", async (event) => {
+    const cancel = event.target.closest("button[data-cancel]");
+    const remove = event.target.closest("button[data-remove]");
+    if (!cancel && !remove) return;
+    try {
+      if (cancel) {
+        if (!confirm("¿Cancelar este mensaje programado?")) return;
+        await api(`/api/programados/${cancel.dataset.cancel}/cancelar`, {
+          method: "POST",
+          body: "{}",
+        });
+        toast("Mensaje cancelado", "ok");
+      } else {
+        if (!confirm("¿Eliminar este mensaje programado?")) return;
+        await api(`/api/programados/${remove.dataset.remove}`, { method: "DELETE" });
+        toast("Mensaje eliminado", "ok");
+      }
+      await loadScheduled();
+    } catch (error) {
+      toast(error.message, "error");
+    }
   });
   $("btnSavePhotos").addEventListener("click", async () => {
     try {
@@ -1233,6 +1428,7 @@ function bindEvents() {
 async function init() {
   bindEvents();
   connectEvents();
+  initScheduledForm();
 
   try {
     const data = await api("/api/state");

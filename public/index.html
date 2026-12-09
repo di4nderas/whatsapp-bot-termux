@@ -121,6 +121,93 @@
         </div>
       </section>
 
+      <section class="view hidden" id="view-programados">
+        <div class="card">
+          <div class="card-head">
+            <h2>Mensajes programados</h2>
+            <button id="btnRefreshScheduled" class="btn small" type="button">Actualizar</button>
+          </div>
+          <p class="muted small">
+            Se envían desde esta tablet. Si está apagada o sin conexión a la hora exacta,
+            se envían dentro del margen indicado; si el margen ya pasó, se omiten.
+          </p>
+          <div id="scheduledList" class="scheduled-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Nuevo mensaje programado</h2>
+          <form id="scheduledForm" class="stack">
+            <label>
+              Destino
+              <input
+                id="scheduledTo"
+                list="scheduledTargets"
+                placeholder="51987654321 o 120363…@g.us"
+              />
+              <datalist id="scheduledTargets"></datalist>
+            </label>
+            <p class="muted small">
+              Persona: número con código de país, sin el 0 inicial. Grupo: elígelo de la
+              lista o copia su código desde la pestaña <strong>Chats</strong>.
+            </p>
+
+            <label>
+              Mensaje
+              <textarea
+                id="scheduledText"
+                rows="3"
+                maxlength="4000"
+                placeholder="Texto del mensaje…"
+              ></textarea>
+            </label>
+
+            <label>
+              Repetición
+              <select id="scheduledType">
+                <option value="once">Una sola vez</option>
+                <option value="daily">Todos los días</option>
+                <option value="weekly">Días concretos de la semana</option>
+              </select>
+            </label>
+
+            <div id="scheduledOnceBox">
+              <label>
+                Fecha y hora
+                <input id="scheduledAt" type="datetime-local" />
+              </label>
+            </div>
+
+            <div id="scheduledRepeatBox" class="hidden">
+              <div class="row wrap gap">
+                <label class="grow">
+                  Hora
+                  <input id="scheduledTime" type="time" value="08:00" />
+                </label>
+                <label class="grow">
+                  Desde
+                  <input id="scheduledDate" type="date" />
+                </label>
+                <label class="grow">
+                  Hasta (opcional)
+                  <input id="scheduledUntil" type="date" />
+                </label>
+              </div>
+              <div id="scheduledDaysBox" class="hidden">
+                <span class="muted small">Días de envío</span>
+                <div class="row wrap gap" id="scheduledDays"></div>
+              </div>
+            </div>
+
+            <label>
+              Margen si la tablet estaba apagada (minutos)
+              <input id="scheduledWindow" type="number" min="0" max="1440" value="30" />
+            </label>
+
+            <button class="btn primary" type="submit">Programar</button>
+          </form>
+        </div>
+      </section>
+
       <section class="view hidden" id="view-reglas">
         <div class="card">
           <div class="card-head">
@@ -482,6 +569,7 @@
     <nav class="bottomnav">
       <button data-tab="estado" class="active">Estado</button>
       <button data-tab="chats">Chats</button>
+      <button data-tab="programados">Programados</button>
       <button data-tab="reglas">Reglas</button>
       <button data-tab="ia">IA</button>
       <button data-tab="fotos">Fotos</button>

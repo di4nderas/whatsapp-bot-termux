@@ -278,7 +278,37 @@ Ojo con la hoja: la columna **Fecha** es la del **inicio de la ráfaga**, no la 
 
 ---
 
-## 8. Estructura del proyecto
+## 8. Mensajes programados
+
+La pestaña **Programados** envía un mensaje de texto más adelante, a una persona o a un grupo, sin tener la tablet delante.
+
+| Campo | Qué hace |
+|---|---|
+| Destino | Número con código de país (ej. `51987654321`) o grupo elegido de la lista. |
+| Mensaje | Hasta 4000 caracteres. |
+| Una sola vez | Fecha y hora exactas. |
+| Todos los días | Hora fija desde una fecha, con fecha final opcional. |
+| Días concretos | Hora fija solo los días marcados (L/M/X/J/V/S/D). |
+| Margen | Minutos de gracia si la tablet estaba apagada o sin conexión. |
+
+Cómo funciona:
+
+- Todo se guarda en `data/programados.json`; sobrevive a reinicios y actualizaciones.
+- El bot revisa cada 30 s. Si a la hora exacta estaba apagado, envía al arrancar **si aún está dentro del margen**; si el margen ya pasó, esa ocurrencia se omite.
+- Un envío fallido se reintenta cada 60 s mientras quede margen.
+- Un envío único vencido queda como **Expirado**; los recurrentes pasan a la siguiente fecha.
+- Estados: **Pendiente**, **Enviado**, **Cancelado**, **Expirado**.
+- **Cancelar** detiene los envíos pero deja el registro; **Eliminar** lo borra.
+- El texto se envía tal cual: no pasa por reglas ni por IA.
+- Solo funciona con la tablet encendida y Termux vivo. Si Android mata Termux, no se envía hasta que vuelva a arrancar.
+
+Para grupos, el bot debe seguir siendo miembro. Si el grupo no aparece en la lista de destinos, copia su código (`...@g.us`) desde la pestaña **Chats**.
+
+La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/programados/:id/cancelar` y `DELETE /api/programados/:id`.
+
+---
+
+## 9. Estructura del proyecto
 
 ```
 termux/
@@ -289,6 +319,7 @@ termux/
 │   ├── config.json          Tus cambios de configuración
 │   ├── photo-queue.json     Fotos pendientes de subir a la hoja
 │   ├── photos-log.jsonl     Registro por foto (diagnóstico)
+│   ├── programados.json     Mensajes programados (texto)
 │   └── backups/             Copias de config.json
 ├── public/                  Interfaz web (HTML/CSS/JS)
 ├── scripts/
@@ -301,6 +332,7 @@ termux/
 │   ├── server.js            API + SSE + archivos estáticos
 │   ├── whatsapp.js          Baileys: QR, pairing, mensajes, reconexión
 │   ├── photo-archive.js     Fotos → Telegram → Google Sheets (webhook)
+│   ├── scheduler.js         Mensajes programados (único, diario, semanal)
 │   ├── ai.js                Cliente de Ollama
 │   ├── rules.js             Motor de reglas
 │   ├── chat-store.js        Historial local
@@ -318,7 +350,7 @@ termux/
 
 ---
 
-## 9. Comandos útiles
+## 10. Comandos útiles
 
 ```bash
 # arrancar en segundo plano y abrir la interfaz
@@ -348,7 +380,7 @@ kill "$(cat ~/whatsapp-bot/data/bot.pid)"
 
 ---
 
-## 10. Solución de problemas
+## 11. Solución de problemas
 
 **El bot se cae al rato o al cerrar Termux.**
 Activa el wakelock (`termux-wake-lock`, lo hace el arranque), quita la optimización de batería a Termux y, en Android 12+, desactiva el *phantom process killer*. Sin PC se puede hacer con depuración inalámbrica y `android-tools` en Termux; si no, con ADB desde un PC una vez:
@@ -381,6 +413,9 @@ git stash        # guarda tus cambios
 
 Y vuelve a intentarlo. Si el bot no arranca tras actualizar, el supervisor restaura la versión anterior tras 3 intentos; también puedes usar **Restaurar versión anterior**.
 
+**Un mensaje programado no se envió.**
+Mira la pestaña **Programados**: si está **Expirado**, la tablet estaba apagada o Termux muerto más tiempo que el margen configurado. Si está **Pendiente** con un error, revisa que el número tenga código de país y que el bot siga siendo miembro del grupo. Sube el margen si sueles tener la tablet apagada a esa hora.
+
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
 
@@ -389,7 +424,7 @@ Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar
 
 ---
 
-## 11. Límites y riesgos
+## 12. Límites y riesgos
 
 - **Cliente no oficial:** riesgo real de restricción. Número secundario, volumen bajo, sin envíos masivos.
 - **Passkey:** algunas cuentas la exigen al vincular; ni Baileys ni whatsapp-web.js la soportan.
@@ -401,9 +436,10 @@ Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar
 
 ---
 
-## 12. Ideas para ampliar
+## 13. Ideas para ampliar
 
 - Webhook a un CRM.
+- Adjuntar fotos o audio a los mensajes programados (el siguiente paso natural).
 - Archivar también vídeos (con el límite de 20 MB de la API de Telegram).
 - Panel de métricas por día.
 - Múltiples números (varias sesiones).

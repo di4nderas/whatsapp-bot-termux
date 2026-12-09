@@ -4,6 +4,7 @@ import { AiClient } from "./ai.js";
 import { ChatStore } from "./chat-store.js";
 import { DATA_DIR, ROOT_DIR, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
+import { Scheduler } from "./scheduler.js";
 import { createServer } from "./server.js";
 import { Updates, bootGuard, markHealthy } from "./updates.js";
 import { WhatsAppBot } from "./whatsapp.js";
@@ -33,6 +34,16 @@ async function main() {
     ai,
   });
   const updates = new Updates({ logger });
+  const scheduler = new Scheduler({
+    file: path.join(DATA_DIR, "programados.json"),
+    logger,
+    send: (to, text) => bot.sendText(to, text, { source: "programado" }),
+    resolveName: (jid) =>
+      jid.endsWith("@g.us") ? bot.resolveGroupName(jid) : store.nameFor(jid),
+    onLog: (level, message) => bot.emitLog(level, message),
+  });
+  await scheduler.load();
+  scheduler.start();
 
   const { app } = createServer({
     config,
@@ -41,6 +52,7 @@ async function main() {
     ai,
     store,
     updates,
+    scheduler,
     onConfigChange: (next) => {
       bot.setConfig(next);
       ai.setConfig(next);
