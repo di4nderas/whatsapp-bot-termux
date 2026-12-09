@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  cleanName,
+  isAttachmentId,
+  removeAttachmentFile,
+  sweepAttachments,
+  typeForFile,
+} from "./attachments.js";
 
 const TICK_MS = 30_000;
 const MIN_RETRY_MS = 60_000;
@@ -151,12 +158,13 @@ function normalizeSchedule(input) {
 }
 
 export class Scheduler {
-  constructor({ file, logger, send, resolveName, onLog, countryCode = "" }) {
+  constructor({ file, logger, send, resolveName, onLog, countryCode = "", attachmentsDir = "" }) {
     this.file = file;
     this.logger = logger;
     this.send = send;
     this.resolveName = resolveName;
     this.onLog = onLog;
+    this.attachmentsDir = attachmentsDir;
     this.items = [];
     this.timer = null;
     this.ticking = false;
@@ -194,6 +202,15 @@ export class Scheduler {
       }
     }
     await this.save();
+
+    if (this.attachmentsDir) {
+      const keep = new Set(
+        this.items
+          .filter((item) => item.attachment?.file)
+          .map((item) => item.attachment.file),
+      );
+      await sweepAttachments(this.attachmentsDir, keep).catch(() => {});
+    }
   }
 
   list() {
@@ -207,6 +224,7 @@ export class Scheduler {
       id: item.id,
       target: item.target,
       text: item.text,
+      attachment: item.attachment || null,
       schedule: item.schedule,
       status: item.status,
       nextAt: item.nextAt ? new Date(item.nextAt).toISOString() : null,
@@ -221,8 +239,12 @@ export class Scheduler {
 
   async create(input) {
     const text = String(input?.text || "").trim();
-    if (!text) throw new TypeError("Escribe el mensaje");
     if (text.length > MAX_TEXT) throw new TypeError(`El mensaje supera los ${MAX_TEXT} caracteres`);
+
+    const attachment = await this.prepareAttachment(input?.attachment);
+    if (!text && !attachment) {
+      throw new TypeError("Escribe el mensaje o adjunta una foto o un audio");
+    }
 
     const jid = normalizeDestination(input?.to, this.countryCode);
 
@@ -233,7 +255,12 @@ export class Scheduler {
     if (this.items.length > MAX_ITEMS * 2) {
       const pending = this.items.filter((item) => item.status === "pendiente");
       const finished = this.items.filter((item) => item.status !== "pendiente").slice(-MAX_ITEMS);
+      const kept = new Set([...finished, ...pending]);
+      const dropped = this.items.filter((item) => !kept.has(item));
       this.items = [...finished, ...pending];
+      for (const item of dropped) {
+        await removeAttachmentFile(this.attachmentsDir, item.attachment?.file);
+      }
     }
 
     const schedule = normalizeSchedule(input?.schedule || {});
@@ -257,6 +284,7 @@ export class Scheduler {
       id: randomUUID(),
       target: { jid, name },
       text,
+      attachment,
       schedule,
       status: "pendiente",
       nextAt,
@@ -275,6 +303,33 @@ export class Scheduler {
     return this.view(item);
   }
 
+  async prepareAttachment(input) {
+    if (!input || typeof input !== "object" || !input.id) return null;
+    if (!this.attachmentsDir) throw new TypeError("Los adjuntos no están configurados");
+
+    const id = String(input.id);
+    if (!isAttachmentId(id)) throw new TypeError("El adjunto no es válido");
+    const info = typeForFile(id);
+    if (!info) throw new TypeError("Formato de adjunto no admitido");
+
+    const stats = await stat(path.join(this.attachmentsDir, id)).catch(() => null);
+    if (!stats?.isFile()) throw new TypeError("El adjunto ya no existe; vuelve a subirlo");
+    if (stats.size > info.maxBytes) {
+      const limit = Math.round(info.maxBytes / 1024 / 1024);
+      throw new TypeError(`El adjunto supera el límite de ${limit} MB`);
+    }
+
+    return {
+      id,
+      file: id,
+      name: cleanName(input.name) || id,
+      mime: info.mime,
+      kind: info.kind,
+      size: stats.size,
+      voice: info.kind === "audio" && Boolean(input.voice),
+    };
+  }
+
   async cancel(id) {
     const item = this.items.find((entry) => entry.id === id);
     if (!item) throw new Error("Ese mensaje programado no existe");
@@ -287,9 +342,10 @@ export class Scheduler {
   }
 
   async remove(id) {
-    const before = this.items.length;
+    const item = this.items.find((entry) => entry.id === id);
+    if (!item) throw new Error("Ese mensaje programado no existe");
+    await removeAttachmentFile(this.attachmentsDir, item.attachment?.file);
     this.items = this.items.filter((entry) => entry.id !== id);
-    if (this.items.length === before) throw new Error("Ese mensaje programado no existe");
     await this.save();
     return { ok: true };
   }
@@ -331,7 +387,7 @@ export class Scheduler {
         item.lastAttemptAt = now;
 
         try {
-          await this.send(item.target.jid, item.text);
+          await this.send(item);
           item.sentCount = (item.sentCount || 0) + 1;
           item.lastRunAt = new Date().toISOString();
           item.lastError = null;

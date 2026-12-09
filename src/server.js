@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import express from "express";
 import {
@@ -13,9 +14,25 @@ import {
   resetConfig,
   saveConfig,
 } from "./config.js";
+import {
+  MAX_UPLOAD_BYTES,
+  isAttachmentId,
+  saveUpload,
+  typeForFile,
+} from "./attachments.js";
 import { lastUpdateInfo } from "./updates.js";
 
-export function createServer({ config, logger, bot, ai, store, updates, scheduler, onConfigChange }) {
+export function createServer({
+  config,
+  logger,
+  bot,
+  ai,
+  store,
+  updates,
+  scheduler,
+  attachmentsDir = path.join(DATA_DIR, "adjuntos"),
+  onConfigChange,
+}) {
   const app = express();
   const clients = new Set();
   const bootedAt = Date.now();
@@ -170,6 +187,46 @@ export function createServer({ config, logger, bot, ai, store, updates, schedule
     response.status(201).json(item);
   });
 
+  app.post(
+    "/api/programados/adjuntos",
+    express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
+    async (request, response) => {
+      const buffer = request.body;
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw new TypeError("El archivo está vacío");
+      }
+      let name = "";
+      try {
+        name = decodeURIComponent(String(request.headers["x-file-name"] || ""));
+      } catch {
+        name = "";
+      }
+      const attachment = await saveUpload(attachmentsDir, buffer, {
+        mime: request.headers["content-type"],
+        name,
+      });
+      response.status(201).json({ attachment });
+    },
+  );
+
+  app.get("/api/programados/adjuntos/:id", async (request, response) => {
+    const id = String(request.params.id || "");
+    const info = typeForFile(id);
+    if (!isAttachmentId(id) || !info) throw new TypeError("Adjunto no válido");
+    const file = path.join(attachmentsDir, id);
+    const stats = await stat(file).catch(() => null);
+    if (!stats?.isFile()) {
+      response.status(404).json({ error: "Adjunto no encontrado" });
+      return;
+    }
+    response.setHeader("Content-Type", info.mime);
+    response.setHeader("Content-Length", stats.size);
+    response.setHeader("Cache-Control", "private, max-age=86400");
+    const stream = createReadStream(file);
+    stream.on("error", () => response.destroy());
+    stream.pipe(response);
+  });
+
   app.post("/api/programados/:id/cancelar", async (request, response) => {
     response.json(await scheduler.cancel(request.params.id));
   });
@@ -263,17 +320,21 @@ export function createServer({ config, logger, bot, ai, store, updates, schedule
   app.use((error, _request, response, _next) => {
     const message = error?.message || "Error interno";
     const status =
-      error instanceof TypeError
+      error?.statusCode ||
+      error?.status ||
+      (error instanceof TypeError
         ? 400
         : /no está conectado|not connected/i.test(message)
           ? 409
           : /no válido|inválido/i.test(message)
             ? 400
-            : 500;
+            : 500);
     if (status >= 500) {
       logger.error(`Petición fallida: ${message}`);
     }
-    response.status(status).json({ error: message });
+    response
+      .status(status)
+      .json({ error: status === 413 ? "El archivo es demasiado grande (máximo 20 MB)" : message });
   });
 
   return { app, broadcast, bootedAt };

@@ -1058,4 +1058,62 @@ export class WhatsAppBot extends EventEmitter {
       timestamp: Number(sent?.messageTimestamp) || Date.now() / 1000,
     };
   }
+
+  async sendMedia(to, media) {
+    if (!this.socket || this.status !== "connected") {
+      throw new Error("WhatsApp no está conectado");
+    }
+
+    const jid = normalizeTarget(to);
+    const buffer = media?.buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new TypeError("El archivo está vacío");
+    }
+
+    const kind = media.kind === "image" ? "image" : "audio";
+    const caption = String(media.caption ?? "").trim().slice(0, 4000);
+    let content;
+
+    if (kind === "image") {
+      content = {
+        image: buffer,
+        mimetype: media.mime || "image/jpeg",
+        fileName: media.fileName || undefined,
+        caption: caption || undefined,
+      };
+    } else if (media.voice) {
+      content = {
+        audio: buffer,
+        mimetype: media.mime || "audio/ogg",
+        ptt: true,
+      };
+    } else {
+      content = {
+        audio: buffer,
+        mimetype: media.mime || "audio/mpeg",
+        fileName: media.fileName || undefined,
+      };
+    }
+
+    await this.sendPresence(jid, "composing");
+    const sent = await this.socket.sendMessage(jid, content);
+    await this.sendPresence(jid, "paused");
+
+    this.stats.sent += 1;
+    this.chatStore.recordMessage({
+      jid,
+      id: sent?.key?.id,
+      text: caption || `[${kind === "image" ? "imagen" : "audio"}] ${media.fileName || ""}`.trim(),
+      fromMe: true,
+      timestamp: Date.now() / 1000,
+      sender: "bot",
+    });
+    this.emit("chat", { jid });
+
+    return {
+      id: sent?.key?.id ?? null,
+      jid,
+      timestamp: Number(sent?.messageTimestamp) || Date.now() / 1000,
+    };
+  }
 }

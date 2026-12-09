@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { AiClient } from "./ai.js";
 import { ChatStore } from "./chat-store.js";
@@ -34,10 +35,25 @@ async function main() {
     ai,
   });
   const updates = new Updates({ logger });
+  const attachmentsDir = path.join(DATA_DIR, "adjuntos");
   const scheduler = new Scheduler({
     file: path.join(DATA_DIR, "programados.json"),
+    attachmentsDir,
     logger,
-    send: (to, text) => bot.sendText(to, text, { source: "programado" }),
+    send: async (item) => {
+      if (!item.attachment) {
+        return bot.sendText(item.target.jid, item.text, { source: "programado" });
+      }
+      const buffer = await readFile(path.join(attachmentsDir, item.attachment.file));
+      return bot.sendMedia(item.target.jid, {
+        buffer,
+        kind: item.attachment.kind,
+        mime: item.attachment.mime,
+        fileName: item.attachment.name,
+        voice: item.attachment.voice,
+        caption: item.text,
+      });
+    },
     resolveName: (jid) =>
       jid.endsWith("@g.us") ? bot.resolveGroupName(jid) : store.nameFor(jid),
     onLog: (level, message) => bot.emitLog(level, message),
@@ -54,6 +70,7 @@ async function main() {
     store,
     updates,
     scheduler,
+    attachmentsDir,
     onConfigChange: (next) => {
       bot.setConfig(next);
       ai.setConfig(next);

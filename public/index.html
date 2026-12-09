@@ -160,7 +160,7 @@
             </p>
 
             <label>
-              Mensaje
+              Mensaje o pie de foto (opcional si adjuntas un archivo)
               <textarea
                 id="scheduledText"
                 rows="3"
@@ -168,6 +168,25 @@
                 placeholder="Texto del mensaje…"
               ></textarea>
             </label>
+
+            <label>
+              Foto o audio (opcional)
+              <input
+                id="scheduledFile"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,audio/mpeg,audio/ogg,audio/mp4,.m4a"
+              />
+            </label>
+            <p class="muted small">
+              Fotos: JPG, PNG o WEBP (máx. 5 MB). Audios: MP3, OGG o M4A (máx. 16 MB).
+              Con una foto, el texto se envía como pie de foto. Con audio, WhatsApp no
+              muestra pies de texto: el mensaje queda solo como nota en esta lista.
+            </p>
+            <label class="check hidden" id="scheduledVoiceBox">
+              <input id="scheduledVoice" type="checkbox" /> Enviar como nota de voz
+              (OGG es el formato más compatible)
+            </label>
+            <div id="scheduledAttachmentPreview" class="attachment-preview hidden"></div>
 
             <label>
               Repetición

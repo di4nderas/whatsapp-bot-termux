@@ -30,6 +30,11 @@ const SCHEDULED_STATUS = {
   fallido: { text: "Fallido", cls: "bad" },
 };
 
+const ATTACHMENT_LIMITS = {
+  image: 5 * 1024 * 1024,
+  audio: 16 * 1024 * 1024,
+};
+
 const state = {
   app: null,
   config: null,
@@ -42,6 +47,7 @@ const state = {
   editingRule: null,
   linkMode: "qr",
   pairingLoading: false,
+  previewUrl: null,
 };
 
 const STATUS = {
@@ -771,12 +777,27 @@ function renderScheduled(items) {
       const status = SCHEDULED_STATUS[item.status] || { text: item.status, cls: "" };
       const target = item.target?.name || item.target?.jid || "—";
       const next = item.nextAt ? formatDateTime(item.nextAt) : "—";
+      const media = item.attachment
+        ? `<div class="scheduled-media">
+             ${
+               item.attachment.kind === "image"
+                 ? `<img class="scheduled-thumb" src="/api/programados/adjuntos/${encodeURIComponent(
+                     item.attachment.id,
+                   )}" alt="" loading="lazy" />`
+                 : '<span class="scheduled-audio">🎵</span>'
+             }
+             <small class="muted">${escapeHtml(item.attachment.name)}${
+               item.attachment.voice ? " · nota de voz" : ""
+             }</small>
+           </div>`
+        : "";
       return `<div class="scheduled-item">
         <div class="scheduled-head">
           <strong>${escapeHtml(target)}</strong>
           <span class="badge ${status.cls}">${escapeHtml(status.text)}</span>
         </div>
-        <p class="scheduled-text">${escapeHtml(item.text)}</p>
+        ${item.text ? `<p class="scheduled-text">${escapeHtml(item.text)}</p>` : ""}
+        ${media}
         <small class="muted">${escapeHtml(describeSchedule(item.schedule))}</small>
         <small class="muted">Próximo envío: ${escapeHtml(next)} · Enviados: ${item.sentCount ?? 0}</small>
         ${item.lastError ? `<small class="muted">Último aviso: ${escapeHtml(item.lastError)}</small>` : ""}
@@ -831,6 +852,90 @@ async function refreshScheduledGroups(notify = false) {
   }
 }
 
+function fileKind(file) {
+  const mime = String(file?.type || "").toLowerCase();
+  if (["image/jpeg", "image/png", "image/webp"].includes(mime)) return "image";
+  if (["audio/mpeg", "audio/ogg", "audio/mp4", "audio/x-m4a"].includes(mime)) return "audio";
+  const ext = String(file?.name || "").split(".").pop()?.toLowerCase();
+  if (["jpg", "jpeg", "png", "webp"].includes(ext)) return "image";
+  if (["mp3", "ogg", "m4a"].includes(ext)) return "audio";
+  return null;
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function syncScheduledFile() {
+  const file = $("scheduledFile")?.files?.[0] || null;
+  const preview = $("scheduledAttachmentPreview");
+  const voiceBox = $("scheduledVoiceBox");
+  if (!preview) return;
+
+  if (state.previewUrl) {
+    URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = null;
+  }
+  preview.innerHTML = "";
+  preview.classList.toggle("hidden", !file);
+
+  const kind = file ? fileKind(file) : null;
+  voiceBox?.classList.toggle("hidden", kind !== "audio");
+  if (kind !== "audio") $("scheduledVoice").checked = false;
+  if (!file) return;
+
+  const url = URL.createObjectURL(file);
+  state.previewUrl = url;
+  if (kind === "image") {
+    const image = document.createElement("img");
+    image.src = url;
+    image.alt = file.name;
+    preview.appendChild(image);
+  } else {
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.src = url;
+    preview.appendChild(audio);
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "attachment-meta";
+  const name = document.createElement("strong");
+  name.textContent = file.name;
+  const details = document.createElement("small");
+  details.className = "muted";
+  details.textContent = `${formatBytes(file.size)} · ${
+    kind === "image" ? "foto" : kind === "audio" ? "audio" : "formato no admitido"
+  }`;
+  meta.append(name, details);
+  preview.appendChild(meta);
+}
+
+async function uploadScheduledFile(file) {
+  let response;
+  try {
+    response = await fetch("/api/programados/adjuntos", {
+      method: "POST",
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        "X-File-Name": encodeURIComponent(file.name || "adjunto"),
+      },
+      body: file,
+    });
+  } catch {
+    throw new Error("No se pudo subir el archivo. Comprueba que el bot sigue encendido.");
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) throw new Error(data?.error || "No se pudo subir el archivo");
+  return data.attachment;
+}
+
 function syncScheduledType() {
   const type = $("scheduledType").value;
   $("scheduledOnceBox").classList.toggle("hidden", type !== "once");
@@ -876,6 +981,24 @@ async function createScheduled(event) {
     return;
   }
 
+  const text = $("scheduledText").value.trim();
+  const file = $("scheduledFile").files?.[0] || null;
+  if (!text && !file) {
+    toast("Escribe un mensaje o adjunta una foto o un audio", "error");
+    return;
+  }
+  if (file) {
+    const kind = fileKind(file);
+    if (!kind) {
+      toast("Formato no admitido: JPG, PNG, WEBP, MP3, OGG o M4A", "error");
+      return;
+    }
+    if (file.size > ATTACHMENT_LIMITS[kind]) {
+      toast(`El archivo supera ${formatBytes(ATTACHMENT_LIMITS[kind])}`, "error");
+      return;
+    }
+  }
+
   const type = $("scheduledType").value;
   const schedule = {
     type,
@@ -894,22 +1017,38 @@ async function createScheduled(event) {
     }
   }
 
+  const submit = event.target.querySelector('button[type="submit"]');
+  if (submit) submit.disabled = true;
   try {
+    let attachment = null;
+    if (file) attachment = await uploadScheduledFile(file);
+
     await api("/api/programados", {
       method: "POST",
       body: JSON.stringify({
         to: group || number,
-        text: $("scheduledText").value.trim(),
+        text,
         schedule,
+        attachment: attachment
+          ? {
+              id: attachment.id,
+              name: attachment.name,
+              voice: $("scheduledVoice").checked,
+            }
+          : null,
       }),
     });
     $("scheduledText").value = "";
     $("scheduledTo").value = "";
     $("scheduledGroup").value = "";
+    $("scheduledFile").value = "";
+    syncScheduledFile();
     toast("Mensaje programado", "ok");
     await loadScheduled();
   } catch (error) {
     toast(error.message, "error");
+  } finally {
+    if (submit) submit.disabled = false;
   }
 }
 
@@ -1214,6 +1353,7 @@ function bindEvents() {
 
   $("scheduledForm").addEventListener("submit", createScheduled);
   $("scheduledType").addEventListener("change", syncScheduledType);
+  $("scheduledFile").addEventListener("change", syncScheduledFile);
   $("btnRefreshScheduled").addEventListener("click", () => {
     loadScheduled().catch((error) => toast(error.message, "error"));
     refreshScheduledGroups(true);

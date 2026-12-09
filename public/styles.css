@@ -613,6 +613,57 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.attachment-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.attachment-preview img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.attachment-preview audio {
+  flex: 1;
+  min-width: 0;
+}
+
+.attachment-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.attachment-meta strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.scheduled-media {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scheduled-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.scheduled-audio {
+  font-size: 20px;
+}
+
 .photo-group,
 .photo-chat {
   display: flex;

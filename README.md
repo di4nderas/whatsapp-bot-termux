@@ -286,6 +286,7 @@ La pestaña **Programados** envía un mensaje de texto más adelante, a una pers
 |---|---|
 | Destino | Grupo elegido de la lista o número de persona. Para personas basta con los **9 dígitos** del móvil: se añade el código de país configurado (51 = Perú por defecto). |
 | Mensaje | Hasta 4000 caracteres. |
+| Adjunto | Foto **JPG/PNG/WEBP** (máx. 5 MB) o audio **MP3/OGG/M4A** (máx. 16 MB). Opcional: también se puede programar solo texto. |
 | Una sola vez | Fecha y hora exactas. |
 | Todos los días | Hora fija desde una fecha, con fecha final opcional. |
 | Días concretos | Hora fija solo los días marcados (L/M/X/J/V/S/D). |
@@ -300,13 +301,16 @@ Cómo funciona:
 - Estados: **Pendiente**, **Enviado**, **Cancelado**, **Expirado**.
 - **Cancelar** detiene los envíos pero deja el registro; **Eliminar** lo borra.
 - El texto se envía tal cual: no pasa por reglas ni por IA.
+- Con una **foto**, el texto se envía como pie de foto. Con **audio**, WhatsApp no muestra pies: el texto queda solo como nota en la lista.
+- El audio se puede marcar como **nota de voz**; el formato más compatible es OGG.
+- Los archivos se guardan en `data/adjuntos/`. Al **Eliminar** un programado se borra su archivo; los adjuntos huérfanos (subidos pero nunca usados) se limpian solos a las 48 h.
 - Solo funciona con la tablet encendida y Termux vivo. Si Android mata Termux, no se envía hasta que vuelva a arrancar.
 
 Para grupos, el bot debe seguir siendo miembro. El desplegable se llena con **todos los grupos** en los que participa el número del bot (necesita estar conectado); el botón **Actualizar** los vuelve a leer. Si WhatsApp está desconectado, aparecen solo los grupos que el bot ya vio.
 
 El número de persona se puede escribir de tres formas: `940484142` (9 dígitos, se añade el código de país), `51940484142` (completo) o `+51 940 484 142`. El código de país se cambia en **Ajustes → Mensajes programados**; si lo dejas vacío, hay que escribir siempre el número completo.
 
-La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/programados/:id/cancelar`, `DELETE /api/programados/:id` y `GET /api/groups`.
+La API equivalente: `GET /api/programados`, `POST /api/programados`, `POST /api/programados/:id/cancelar`, `DELETE /api/programados/:id`, `GET /api/groups`, `POST /api/programados/adjuntos` (cuerpo binario) y `GET /api/programados/adjuntos/:id`.
 
 ---
 
@@ -321,7 +325,8 @@ termux/
 │   ├── config.json          Tus cambios de configuración
 │   ├── photo-queue.json     Fotos pendientes de subir a la hoja
 │   ├── photos-log.jsonl     Registro por foto (diagnóstico)
-│   ├── programados.json     Mensajes programados (texto)
+│   ├── programados.json     Mensajes programados (texto y adjuntos)
+│   ├── adjuntos/            Fotos y audios de los mensajes programados
 │   └── backups/             Copias de config.json
 ├── public/                  Interfaz web (HTML/CSS/JS)
 ├── scripts/
@@ -335,6 +340,7 @@ termux/
 │   ├── whatsapp.js          Baileys: QR, pairing, mensajes, reconexión
 │   ├── photo-archive.js     Fotos → Telegram → Google Sheets (webhook)
 │   ├── scheduler.js         Mensajes programados (único, diario, semanal)
+│   ├── attachments.js       Validación y almacenamiento de fotos y audios
 │   ├── ai.js                Cliente de Ollama
 │   ├── rules.js             Motor de reglas
 │   ├── chat-store.js        Historial local
@@ -418,6 +424,9 @@ Y vuelve a intentarlo. Si el bot no arranca tras actualizar, el supervisor resta
 **Un mensaje programado no se envió.**
 Mira la pestaña **Programados**: si está **Expirado**, la tablet estaba apagada o Termux muerto más tiempo que el margen configurado. Si está **Pendiente** con un error, revisa que el número tenga código de país y que el bot siga siendo miembro del grupo. Sube el margen si sueles tener la tablet apagada a esa hora.
 
+**Un mensaje programado con foto o audio falla.**
+Comprueba el formato y el tamaño: foto JPG/PNG/WEBP hasta 5 MB, audio MP3/OGG/M4A hasta 16 MB. Si el aviso dice que el adjunto ya no existe, vuelve a subirlo (los archivos están en `data/adjuntos/` y se borran al eliminar el programado). Para nota de voz, el formato más compatible es OGG.
+
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
 
@@ -441,7 +450,6 @@ Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar
 ## 13. Ideas para ampliar
 
 - Webhook a un CRM.
-- Adjuntar fotos o audio a los mensajes programados (el siguiente paso natural).
 - Archivar también vídeos (con el límite de 20 MB de la API de Telegram).
 - Panel de métricas por día.
 - Múltiples números (varias sesiones).
