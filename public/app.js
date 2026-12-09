@@ -48,8 +48,13 @@ const state = {
   linkMode: "qr",
   pairingLoading: false,
   previewUrl: null,
-  security: { enabled: false, authenticated: true },
+  security: { enabled: false, authenticated: true, idleMinutes: 30 },
 };
+
+let lastActivityAt = Date.now();
+let lastPingAt = 0;
+let idleTimer = null;
+let locking = false;
 
 const STATUS = {
   idle: { text: "Sin iniciar", cls: "idle" },
@@ -405,10 +410,33 @@ async function saveConfig(message = "Guardado") {
   toast(message, "ok");
 }
 
+function idleMs() {
+  const minutes = Number(state.security?.idleMinutes) || 30;
+  return Math.max(1, minutes) * 60_000;
+}
+
+function markActivity() {
+  lastActivityAt = Date.now();
+}
+
+function ensureIdleOption(minutes) {
+  const select = $("pinIdle");
+  if (!select) return;
+  const exists = [...select.options].some((option) => option.value === String(minutes));
+  if (!exists) {
+    const option = document.createElement("option");
+    option.value = String(minutes);
+    option.textContent = `${minutes} minutos sin actividad`;
+    select.appendChild(option);
+  }
+  select.value = String(minutes);
+}
+
 function applySecurity(status) {
   state.security = {
     enabled: Boolean(status?.enabled),
     authenticated: Boolean(status?.authenticated),
+    idleMinutes: Number(status?.idleMinutes) || 30,
   };
   const badge = $("pinBadge");
   if (badge) {
@@ -418,9 +446,67 @@ function applySecurity(status) {
   $("pinCurrentBox")?.classList.toggle("hidden", !state.security.enabled);
   $("btnRemovePin")?.classList.toggle("hidden", !state.security.enabled);
   $("btnPinLogout")?.classList.toggle("hidden", !state.security.enabled);
+  $("btnLockFloat")?.classList.toggle("hidden", !state.security.enabled);
+  $("pinIdleBox")?.classList.toggle("hidden", !state.security.enabled);
+  $("pinIdleHint")?.classList.toggle("hidden", !state.security.enabled);
+  if (state.security.enabled) ensureIdleOption(state.security.idleMinutes);
   if ($("pinCurrent")) $("pinCurrent").value = "";
   if ($("pinNew")) $("pinNew").value = "";
   if ($("pinRepeat")) $("pinRepeat").value = "";
+  markActivity();
+  startIdleLock();
+}
+
+async function pingSession() {
+  lastPingAt = Date.now();
+  try {
+    await api("/api/auth/ping", { method: "POST", body: "{}" });
+  } catch {
+    /* si la sesión caducó, api() ya redirige al PIN */
+  }
+}
+
+function checkIdleLock() {
+  if (!state.security?.enabled || locking) return;
+  const now = Date.now();
+  const idleFor = now - lastActivityAt;
+  if (idleFor >= idleMs()) {
+    locking = true;
+    logoutPin();
+    return;
+  }
+  const pingEvery = Math.max(15_000, Math.min(60_000, Math.floor(idleMs() / 3)));
+  if (now - lastPingAt >= pingEvery) pingSession();
+}
+
+function startIdleLock() {
+  if (idleTimer) return;
+  idleTimer = setInterval(checkIdleLock, 10_000);
+}
+
+function bindIdleActivity() {
+  const options = { passive: true };
+  for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "input", "change", "scroll"]) {
+    window.addEventListener(event, markActivity, options);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkIdleLock();
+  });
+}
+
+async function saveIdleMinutes() {
+  const minutes = Number($("pinIdle")?.value);
+  if (!Number.isInteger(minutes) || minutes < 1) return;
+  try {
+    await api("/api/auth/idle", {
+      method: "POST",
+      body: JSON.stringify({ minutes }),
+    });
+    toast("Bloqueo automático actualizado", "ok");
+    await refreshSecurity();
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 async function refreshSecurity() {
@@ -1651,6 +1737,12 @@ function bindEvents() {
   $("btnPinLogout").addEventListener("click", () => {
     logoutPin();
   });
+  $("btnLockFloat").addEventListener("click", () => {
+    logoutPin();
+  });
+  $("pinIdle").addEventListener("change", () => {
+    saveIdleMinutes().catch((error) => toast(error.message, "error"));
+  });
 
   $("btnResetConfig").addEventListener("click", async () => {
     if (!confirm("¿Restaurar la configuración por defecto del repositorio?")) return;
@@ -1716,6 +1808,7 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
+  bindIdleActivity();
   connectEvents();
   initScheduledForm();
 
@@ -1731,7 +1824,7 @@ async function init() {
 
     await loadChats();
     loadLogs().catch(() => {});
-    refreshSecurity();
+    await refreshSecurity();
   } catch (error) {
     toast(`No se pudo cargar el estado: ${error.message}`, "error");
   }

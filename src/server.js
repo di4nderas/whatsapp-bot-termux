@@ -66,6 +66,7 @@ export function createServer({
     response.json({
       enabled: security.enabled,
       authenticated: security.isAuthenticated(request),
+      idleMinutes: security.idleMinutes,
     });
   });
 
@@ -93,6 +94,7 @@ export function createServer({
 
   app.use((request, response, next) => {
     if (security.allow(request)) {
+      security.touch(request, response);
       next();
       return;
     }
@@ -105,6 +107,16 @@ export function createServer({
       .set("Cache-Control", "no-store")
       .type("html")
       .send(security.loginPage());
+  });
+
+  app.post("/api/auth/ping", (_request, response) => {
+    response.json({ ok: true });
+  });
+
+  app.post("/api/auth/idle", async (request, response) => {
+    await security.setIdleMinutes(request.body?.minutes);
+    security.attachCookie(response);
+    response.json({ ok: true, idleMinutes: security.idleMinutes });
   });
 
   app.post("/api/auth/pin", async (request, response) => {

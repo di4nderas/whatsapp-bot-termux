@@ -4,7 +4,9 @@ import path from "node:path";
 
 const COOKIE_NAME = "wa_bot_pin";
 const PIN_PATTERN = /^\d{4}$/;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DEFAULT_IDLE_MINUTES = 30;
+const MIN_IDLE_MINUTES = 1;
+const MAX_IDLE_MINUTES = 1440;
 const MAX_FAILURES = 5;
 const BASE_LOCK_MS = 30_000;
 const MAX_LOCK_MS = 5 * 60_000;
@@ -204,6 +206,16 @@ export class Security {
     );
   }
 
+  get idleMinutes() {
+    const value = Number(this.data?.idleMinutes);
+    if (!Number.isFinite(value)) return DEFAULT_IDLE_MINUTES;
+    return Math.min(MAX_IDLE_MINUTES, Math.max(MIN_IDLE_MINUTES, Math.round(value)));
+  }
+
+  get idleMs() {
+    return this.idleMinutes * 60_000;
+  }
+
   async load() {
     try {
       const raw = await readFile(this.file, "utf8");
@@ -264,12 +276,32 @@ export class Security {
       salt,
       hash: this.hashPin(pin, salt),
       secret: randomBytes(32).toString("hex"),
+      idleMinutes: this.idleMinutes,
       updatedAt: new Date().toISOString(),
     };
     await this.save();
     this.failures = 0;
     this.blockedUntil = 0;
     this.logger?.info?.("PIN de acceso activado o actualizado");
+  }
+
+  async setIdleMinutes(minutes) {
+    if (!this.enabled) {
+      throw new TypeError("Activa primero el PIN");
+    }
+    const value = Number(minutes);
+    if (
+      !Number.isInteger(value) ||
+      value < MIN_IDLE_MINUTES ||
+      value > MAX_IDLE_MINUTES
+    ) {
+      throw new TypeError(
+        `El bloqueo debe estar entre ${MIN_IDLE_MINUTES} y ${MAX_IDLE_MINUTES} minutos`,
+      );
+    }
+    this.data.idleMinutes = value;
+    await this.save();
+    this.logger?.info?.(`Bloqueo automático: ${value} min sin actividad`);
   }
 
   async removePin(currentPin) {
@@ -324,27 +356,27 @@ export class Security {
   }
 
   issueToken() {
-    const expires = Date.now() + SESSION_TTL_MS;
+    const expires = Date.now() + this.idleMs;
     const nonce = randomBytes(8).toString("hex");
     const payload = `${expires}.${nonce}`;
     const signature = createHmac("sha256", this.data.secret).update(payload).digest("hex");
     return `${payload}.${signature}`;
   }
 
-  isAuthenticated(request) {
-    if (!this.enabled) return true;
+  decode(request) {
+    if (!this.enabled) return { valid: true, expires: Infinity };
     const token = parseCookies(request.headers.cookie).get(COOKIE_NAME);
-    if (!token) return false;
+    if (!token) return { valid: false };
 
     const parts = String(token).split(".");
-    if (parts.length !== 3) return false;
+    if (parts.length !== 3) return { valid: false };
     const [expires, nonce, signature] = parts;
     if (
       !/^\d{10,16}$/.test(expires) ||
       !/^[a-f0-9]{16}$/i.test(nonce) ||
       !/^[a-f0-9]{64}$/i.test(signature)
     ) {
-      return false;
+      return { valid: false };
     }
 
     const expected = createHmac("sha256", this.data.secret)
@@ -352,13 +384,35 @@ export class Security {
       .digest("hex");
     const actual = Buffer.from(signature, "hex");
     const wanted = Buffer.from(expected, "hex");
-    if (actual.length !== wanted.length || !timingSafeEqual(actual, wanted)) return false;
+    if (actual.length !== wanted.length || !timingSafeEqual(actual, wanted)) {
+      return { valid: false };
+    }
 
-    return Number(expires) > Date.now();
+    const expiry = Number(expires);
+    return { valid: expiry > Date.now(), expires: expiry };
+  }
+
+  isAuthenticated(request) {
+    return this.decode(request).valid;
   }
 
   allow(request) {
     return !this.enabled || this.isAuthenticated(request);
+  }
+
+  /**
+   * Renueva la cookie cuando le queda menos de la mitad del tiempo de bloqueo.
+   * Si queda más que ese tiempo (p. ej. una cookie antigua de 12 h), la recorta
+   * al tiempo de inactividad configurado.
+   */
+  touch(request, response) {
+    if (!this.enabled) return;
+    const info = this.decode(request);
+    if (!info.valid) return;
+    const remaining = info.expires - Date.now();
+    if (remaining > this.idleMs || remaining < this.idleMs / 2) {
+      this.attachCookie(response);
+    }
   }
 
   attachCookie(response) {
@@ -366,9 +420,7 @@ export class Security {
     const token = this.issueToken();
     response.setHeader(
       "Set-Cookie",
-      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${Math.floor(
-        SESSION_TTL_MS / 1000,
-      )}; HttpOnly; SameSite=Strict`,
+      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${this.idleMinutes * 60}; HttpOnly; SameSite=Strict`,
     );
   }
 

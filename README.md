@@ -320,7 +320,8 @@ La interfaz puede pedir un **PIN de 4 dígitos** antes de mostrar nada. Es opcio
 
 - Se activa en **Ajustes → Seguridad**: escribe el PIN nuevo dos veces y pulsa **Guardar PIN**.
 - Al activarlo, esa misma sesión queda abierta; cualquier otro navegador verá la pantalla del PIN, y la API responderá `401` hasta iniciar sesión.
-- La sesión dura **12 horas**. El botón **Cerrar sesión** la termina en ese navegador.
+- **Bloqueo por inactividad** (como Windows): si no tocas la interfaz durante el tiempo elegido (por defecto **30 minutos**, de 1 minuto a 4 horas en el desplegable de Seguridad), se bloquea sola y pide el PIN. Mientras sí la usas, la sesión se renueva sin límite: no hay un plazo fijo de horas.
+- Botón flotante **🔒 Bloquear** en todas las pestañas para bloquear al momento, y botón **Bloquear ahora** en Seguridad. Bloquear no apaga el bot ni WhatsApp: solo cierra el acceso a la interfaz en ese navegador.
 - Tras **5 intentos fallidos** hay una espera que empieza en 30 s y crece hasta 5 min.
 - El PIN se guarda **cifrado con hash** (scrypt) en `data/seguridad.json`; nunca en texto plano.
 - Para **cambiarlo** o **quitarlo** se pide el PIN actual.
@@ -333,7 +334,7 @@ kill "$(cat ~/whatsapp-bot/data/bot.pid)" 2>/dev/null; bash ~/whatsapp-bot/scrip
 
 El PIN protege la página y la API del bot. **No cifra** los datos locales ni sustituye la seguridad de la tablet o de la cuenta de WhatsApp. La interfaz escucha en `127.0.0.1`; si algún día la expones fuera de la tablet, pon HTTPS delante (la cookie no lleva `Secure` porque en local no hay TLS).
 
-La API: `GET /api/auth/estado`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/pin` y `POST /api/auth/pin/remove`.
+La API: `GET /api/auth/estado`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/ping`, `POST /api/auth/idle`, `POST /api/auth/pin` y `POST /api/auth/pin/remove`. API y página solo se renuevan con actividad real del usuario (toques, teclado, scroll); una pestaña abierta sin tocarla se bloquea igual aunque siga recibiendo el canal de eventos.
 
 ---
 
@@ -456,7 +457,7 @@ Comprueba el formato y el tamaño: foto JPG/PNG/WEBP hasta 5 MB, audio MP3/OGG/M
 Con acceso a la tablet, borra `data/seguridad.json` y reinicia el bot: el PIN queda desactivado. No hay recuperación desde la propia interfaz, a propósito.
 
 **La interfaz pide el PIN una y otra vez.**
-La sesión caduca a las 12 h y se pierde si cierras el navegador o borras sus datos. Si el PIN es correcto pero vuelve a pedirlo, comprueba que la hora de la tablet es la correcta (el vencimiento se calcula con la hora local). Durante 5 intentos fallidos hay una espera de 30 s que crece hasta 5 min.
+Es el bloqueo por inactividad: si nadie toca la interfaz durante el tiempo elegido en **Ajustes → Seguridad** (30 min por defecto), se bloquea y hay que poner el PIN. Sube ese tiempo si te molesta. La sesión también se pierde si borras los datos del navegador. Si el PIN es correcto pero vuelve a pedirlo estando en uso, comprueba que la hora de la tablet es la correcta (el vencimiento se calcula con la hora local). Durante 5 intentos fallidos hay una espera de 30 s que crece hasta 5 min.
 
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.

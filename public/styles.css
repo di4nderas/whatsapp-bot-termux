@@ -777,6 +777,30 @@ textarea {
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
+.lock-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.lock-fab:active {
+  transform: scale(0.96);
+}
+
 .toast {
   position: fixed;
   left: 50%;
