@@ -151,6 +151,7 @@
 
     <script>
       let rows = [];
+      let sheetName = "";
 
       const content = document.getElementById("content");
       const summary = document.getElementById("summary");
@@ -176,6 +177,7 @@
         google.script.run
           .withSuccessHandler((data) => {
             rows = (data && data.rows) || [];
+            sheetName = (data && data.sheetName) || "";
             const sheetUrl = (data && data.sheetUrl) || "";
             if (sheetUrl) {
               sheetLink.href = sheetUrl;
@@ -226,7 +228,9 @@
         const visible = rows.filter((row) => rowMatches(row, term));
 
         const totalPhotos = rows.reduce((sum, row) => sum + (row.cantidad || 0), 0);
-        summary.textContent = `${rows.length} punto(s) reportado(s) · ${totalPhotos} foto(s)`;
+        summary.textContent = `${rows.length} punto(s) reportado(s) · ${totalPhotos} foto(s)${
+          sheetName ? ` · pestaña ${sheetName}` : ""
+        }`;
         count.textContent = visible.length === rows.length ? "" : `${visible.length} de ${rows.length}`;
 
         if (!visible.length) {

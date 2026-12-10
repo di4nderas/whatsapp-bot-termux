@@ -104,7 +104,7 @@ function getRows() {
     );
   }
 
-  const sheet = getSheet(sheetId, sheetName);
+  const sheet = findReportSheet(sheetId, sheetName);
   ensureHeaders(sheet);
 
   const values = sheet.getDataRange().getValues();
@@ -226,6 +226,34 @@ function upsertRow(sheet, body) {
 function getSheet(sheetId, sheetName) {
   const spreadsheet = SpreadsheetApp.openById(sheetId);
   return spreadsheet.getSheetByName(sheetName) || spreadsheet.insertSheet(sheetName);
+}
+
+/**
+ * Localiza la pestaña correcta para el visor. Si el nombre guardado no
+ * coincide (por ejemplo, quedó otra pestaña en propiedades), busca por los
+ * encabezados propios de Resguardos.
+ */
+function findReportSheet(sheetId, preferredName) {
+  const spreadsheet = SpreadsheetApp.openById(sheetId);
+  const preferred = preferredName ? spreadsheet.getSheetByName(preferredName) : null;
+  if (preferred && hasReportHeaders(preferred)) return preferred;
+
+  const sheets = spreadsheet.getSheets();
+  for (const candidate of sheets) {
+    if (hasReportHeaders(candidate)) return candidate;
+  }
+
+  return preferred || spreadsheet.getSheetByName(SHEET_NAME_DEFAULT) || sheets[0];
+}
+
+function hasReportHeaders(sheet) {
+  if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) return false;
+  const count = Math.min(HEADERS.length, sheet.getLastColumn());
+  const headers = sheet
+    .getRange(1, 1, 1, count)
+    .getValues()[0]
+    .map((value) => String(value));
+  return headers.includes("Reporte") && headers.includes("Texto completo");
 }
 
 function ensureHeaders(sheet) {
