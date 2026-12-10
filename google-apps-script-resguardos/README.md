@@ -14,7 +14,8 @@ el grupo, el bot, el webhook ni la pestaña `Fotos` que ya funcionan.
 - Sube las fotos a Telegram (documento original) y escribe **una fila por
   punto reportado** en la pestaña configurada, por defecto `Resguardos`.
 - El visor web agrupa esos puntos y muestra **un solo renglón por servicio**
-  (placa + remitente + fecha), sumando fotos, textos y puntos.
+  (placa + remitente + fecha), sumando fotos, textos y puntos. El botón
+  **Ver texto** abre una ficha con los campos del reporte ordenados y resaltados.
 - La IA de Google es opcional: solo interpreta variantes ambiguas (por ejemplo,
   “llegada a Minka, segundo punto”, “servicio culminado”). Las reglas de
   secuencia, tipo, total de puntos y término se determinan localmente.

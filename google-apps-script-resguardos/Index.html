@@ -98,19 +98,106 @@
       .thumb.broken .fallback { display: block; }
       .plate { font-weight: 800; }
       .phase { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); font-size: 12px; }
-      details summary { cursor: pointer; color: var(--accent); }
-      details pre {
-        margin: 8px 0 0;
-        padding: 10px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--panel-2);
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
+      .ver-texto {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--accent);
         font: inherit;
-        font-size: 12px;
-        max-width: 420px;
+        font-size: 13px;
+        cursor: pointer;
       }
+      .ver-texto:hover { text-decoration: underline; }
+      .reportes { display: grid; gap: 12px; }
+      .reporte {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--panel-2);
+        overflow: hidden;
+      }
+      .reporte-titulo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        background: rgba(76, 194, 166, 0.08);
+        border-bottom: 1px solid var(--border);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .reporte-titulo::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .reporte-grid {
+        display: grid;
+        grid-template-columns: 128px minmax(0, 1fr);
+        gap: 6px 12px;
+        padding: 12px;
+      }
+      .campo-nombre {
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding-top: 2px;
+      }
+      .campo-valor { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+      .campo-valor.vacio { color: #5f6f80; }
+      .campo-valor.destacado { color: var(--accent); font-weight: 700; }
+      .reporte-notas { padding: 0 12px 12px; display: grid; gap: 6px; }
+      .reporte-nota {
+        padding: 8px 10px;
+        border-left: 3px solid var(--accent);
+        background: var(--panel);
+        border-radius: 0 8px 8px 0;
+        color: var(--text);
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      .modal {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(3, 6, 10, 0.74);
+        backdrop-filter: blur(4px);
+        overflow-y: auto;
+      }
+      .modal[hidden] { display: none; }
+      .modal-card {
+        width: min(780px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+      }
+      .modal-head {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+        border-radius: 14px 14px 0 0;
+        background: var(--panel);
+      }
+      .modal-title { font-size: 15px; font-weight: 700; }
+      .modal-body { padding: 16px; display: grid; gap: 12px; }
       .empty, .error { padding: 28px; text-align: center; color: var(--muted); font-size: 14px; }
       .error { color: var(--danger); }
       .spinner {
@@ -150,10 +237,24 @@
       <div id="content" class="empty">Cargando reportes…</div>
     </main>
 
+    <div id="modal" class="modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="modalTitle"></div>
+            <div class="muted" id="modalSub"></div>
+          </div>
+          <button id="modalClose" class="btn" type="button">Cerrar</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
     <script>
       let rows = [];
       let sheetName = "";
       let info = null;
+      let lastVisible = [];
 
       const content = document.getElementById("content");
       const summary = document.getElementById("summary");
@@ -162,6 +263,11 @@
       const search = document.getElementById("search");
       const sheetLink = document.getElementById("sheetLink");
       const refresh = document.getElementById("refresh");
+      const modal = document.getElementById("modal");
+      const modalTitle = document.getElementById("modalTitle");
+      const modalSub = document.getElementById("modalSub");
+      const modalBody = document.getElementById("modalBody");
+      const modalClose = document.getElementById("modalClose");
 
       function escapeHtml(value) {
         return String(value ?? "")
@@ -251,6 +357,7 @@
       function render() {
         const term = search.value.trim().toLowerCase();
         const visible = rows.filter((row) => rowMatches(row, term));
+        lastVisible = visible;
 
         const totalPhotos = rows.reduce((sum, row) => sum + (row.cantidad || 0), 0);
         const totalPoints = rows.reduce((sum, row) => sum + (row.puntos || 1), 0);
@@ -284,7 +391,7 @@
         }
 
         const body = visible
-          .map((row) => {
+          .map((row, rowIndex) => {
             const fotos = row.fotos || [];
             const previews = row.previews || [];
             const maxThumbs = 8;
@@ -308,7 +415,7 @@
               : '<span class="muted">—</span>';
 
             const texto = row.texto
-              ? `<details><summary>Ver texto</summary><pre>${escapeHtml(row.texto)}</pre></details>`
+              ? `<button class="ver-texto" type="button" data-idx="${rowIndex}">▸ Ver texto</button>`
               : '<span class="muted">—</span>';
 
             const personal = [row.cabinero, row.libre ? `Libre: ${row.libre}` : "", row.copiloto ? `Copiloto: ${row.copiloto}` : ""]
@@ -361,6 +468,132 @@
           <tbody>${body}</tbody>
         </table>`;
       }
+
+      const CAMPO_ORDEN = [
+        "FECHA",
+        "CUENTA",
+        "PLACA",
+        "ORIGEN",
+        "DESTINO",
+        "TIPO",
+        "CABINERO",
+        "LIBRE",
+        "COPILOTO",
+        "OBSERVACIONES",
+      ];
+      const CAMPO_DESTACADO = ["PLACA", "TIPO", "ORIGEN", "DESTINO"];
+      const FIELD_RE =
+        /^[-•·*\s]*([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ._/-]{0,30}?)\s*[:=]\s*(.*)$/;
+
+      function parseReporteChunk(chunk) {
+        const lines = String(chunk || "")
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const block = { titulo: "", campos: [], notas: [] };
+
+        for (const line of lines) {
+          const match = line.match(FIELD_RE);
+          if (match) {
+            block.campos.push({
+              key: match[1].trim().toUpperCase(),
+              name: match[1].trim(),
+              value: match[2].trim(),
+            });
+            continue;
+          }
+
+          if (!block.campos.length) {
+            if (!block.titulo) {
+              block.titulo = line.replace(/[*"]/g, "").trim();
+            } else {
+              block.notas.push(line);
+            }
+            continue;
+          }
+
+          // Línea suelta dentro del bloque: continúa el último valor.
+          const last = block.campos[block.campos.length - 1];
+          last.value = last.value ? `${last.value} ${line}` : line;
+        }
+
+        return block;
+      }
+
+      function ordenarCampos(campos) {
+        const posicion = (key) => {
+          const index = CAMPO_ORDEN.indexOf(key);
+          return index === -1 ? CAMPO_ORDEN.length : index;
+        };
+        return campos
+          .map((campo, index) => ({ ...campo, index }))
+          .sort((a, b) => posicion(a.key) - posicion(b.key) || a.index - b.index);
+      }
+
+      function renderReporte(block) {
+        const filas = ordenarCampos(block.campos)
+          .map((campo) => {
+            const valor = campo.value || "";
+            const clases = ["campo-valor"];
+            if (!valor) clases.push("vacio");
+            if (valor && CAMPO_DESTACADO.includes(campo.key)) clases.push("destacado");
+            return `<div class="campo-nombre">${escapeHtml(campo.name)}</div><div class="${clases.join(
+              " ",
+            )}">${valor ? escapeHtml(valor) : "—"}</div>`;
+          })
+          .join("");
+
+        const notas = (block.notas || [])
+          .map((nota) => `<div class="reporte-nota">${escapeHtml(nota)}</div>`)
+          .join("");
+
+        return `<div class="reporte">
+          <div class="reporte-titulo">${escapeHtml(block.titulo || "Reporte de servicio")}</div>
+          ${filas ? `<div class="reporte-grid">${filas}</div>` : ""}
+          ${notas ? `<div class="reporte-notas">${notas}</div>` : ""}
+        </div>`;
+      }
+
+      function renderTexto(texto) {
+        const chunks = String(texto || "")
+          .split(/\n\s*\n/)
+          .map((chunk) => chunk.trim())
+          .filter(Boolean);
+        const blocks = chunks
+          .map(parseReporteChunk)
+          .filter((block) => block.campos.length || block.titulo || block.notas.length);
+
+        if (!blocks.length) return '<div class="muted">Sin texto.</div>';
+        return `<div class="reportes">${blocks.map(renderReporte).join("")}</div>`;
+      }
+
+      function openReporte(row) {
+        modalTitle.textContent = `${row.placa || "Sin placa"} · ${row.remitente || "Sin remitente"}`;
+        modalSub.textContent = [row.fecha, row.hora, row.fase, row.estado]
+          .filter(Boolean)
+          .join(" · ");
+        modalBody.innerHTML = renderTexto(row.texto);
+        modal.hidden = false;
+      }
+
+      function closeModal() {
+        modal.hidden = true;
+      }
+
+      content.addEventListener("click", (event) => {
+        const button = event.target.closest(".ver-texto");
+        if (!button) return;
+        const row = lastVisible[Number(button.dataset.idx)];
+        if (row) openReporte(row);
+      });
+
+      modalClose.addEventListener("click", closeModal);
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) closeModal();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !modal.hidden) closeModal();
+      });
 
       search.addEventListener("input", render);
       refresh.addEventListener("click", load);
