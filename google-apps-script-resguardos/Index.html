@@ -243,6 +243,7 @@
           <div>
             <div class="modal-title" id="modalTitle"></div>
             <div class="muted" id="modalSub"></div>
+            <div class="muted" id="modalMeta"></div>
           </div>
           <button id="modalClose" class="btn" type="button">Cerrar</button>
         </div>
@@ -266,6 +267,7 @@
       const modal = document.getElementById("modal");
       const modalTitle = document.getElementById("modalTitle");
       const modalSub = document.getElementById("modalSub");
+      const modalMeta = document.getElementById("modalMeta");
       const modalBody = document.getElementById("modalBody");
       const modalClose = document.getElementById("modalClose");
 
@@ -418,10 +420,6 @@
               ? `<button class="ver-texto" type="button" data-idx="${rowIndex}">▸ Ver texto</button>`
               : '<span class="muted">—</span>';
 
-            const personal = [row.cabinero, row.libre ? `Libre: ${row.libre}` : "", row.copiloto ? `Copiloto: ${row.copiloto}` : ""]
-              .filter(Boolean)
-              .join("<br>");
-
             const hitos = row.hitos || [];
             const paradas =
               row.puntos > 1
@@ -442,7 +440,6 @@
               <td>${escapeHtml(row.remitente)}<br /><span class="muted">${escapeHtml(row.grupo)}</span></td>
               <td><span class="plate">${escapeHtml(row.placa || "—")}</span><br /><span class="muted">${escapeHtml(row.cuenta || "")}</span></td>
               <td>${escapeHtml(row.origen || "—")}<br />→ ${escapeHtml(row.destino || "—")}</td>
-              <td>${personal || "—"}</td>
               <td>${texto}</td>
               <td>${escapeHtml(row.cantidad)}</td>
               <td>${thumbs}</td>
@@ -459,7 +456,6 @@
               <th>Remitente</th>
               <th>Placa / Cuenta</th>
               <th>Origen → Destino</th>
-              <th>Personal</th>
               <th>Texto</th>
               <th>Cant.</th>
               <th>Fotos</th>
@@ -570,6 +566,13 @@
       function openReporte(row) {
         modalTitle.textContent = `${row.placa || "Sin placa"} · ${row.remitente || "Sin remitente"}`;
         modalSub.textContent = [row.fecha, row.hora, row.fase, row.estado]
+          .filter(Boolean)
+          .join(" · ");
+        modalMeta.textContent = [
+          row.cabinero ? `Cabinero: ${row.cabinero}` : "",
+          row.libre ? `Libre: ${row.libre}` : "",
+          row.copiloto ? `Copiloto: ${row.copiloto}` : "",
+        ]
           .filter(Boolean)
           .join(" · ");
         modalBody.innerHTML = renderTexto(row.texto);

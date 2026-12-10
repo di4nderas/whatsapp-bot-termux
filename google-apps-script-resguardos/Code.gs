@@ -12,7 +12,7 @@
 const SECRET = ""; // Pega aquí la clave secreta configurada en Resguardos.
 const SHEET_ID = ""; // Opcional: fija el ID de la hoja aquí si no quieres depender del bot.
 const SHEET_NAME_DEFAULT = "Resguardos";
-const BUILD = "2026-12-10d"; // Se muestra en el visor para confirmar la versión desplegada.
+const BUILD = "2026-12-10e"; // Se muestra en el visor para confirmar la versión desplegada.
 
 const HEADERS = [
   "Reporte",
