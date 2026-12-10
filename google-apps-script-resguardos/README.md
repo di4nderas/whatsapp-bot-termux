@@ -15,7 +15,9 @@ el grupo, el bot, el webhook ni la pestaña `Fotos` que ya funcionan.
   punto reportado** en la pestaña configurada, por defecto `Resguardos`.
 - El visor web agrupa esos puntos y muestra **un solo renglón por servicio**
   (placa + remitente + fecha), sumando fotos, textos y puntos. El botón
-  **Ver texto** abre una ficha con los campos del reporte ordenados y resaltados.
+  **Ver texto** abre una ficha con los campos del reporte ordenados y resaltados,
+  y cada ficha muestra la fecha con la hora de envío del reporte.
+- Las miniaturas se abren en un visor interno: no descargan el archivo.
 - La IA de Google es opcional: solo interpreta variantes ambiguas (por ejemplo,
   “llegada a Minka, segundo punto”, “servicio culminado”). Las reglas de
   secuencia, tipo, total de puntos y término se determinan localmente.

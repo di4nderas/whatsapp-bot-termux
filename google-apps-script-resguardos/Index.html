@@ -8,22 +8,30 @@
     <style>
       :root {
         color-scheme: dark;
-        --bg: #0b0f14;
-        --panel: #121821;
-        --panel-2: #17202b;
-        --border: #24303d;
-        --text: #e7edf4;
-        --muted: #8fa0b2;
-        --accent: #4cc2a6;
-        --danger: #e05d5d;
+        --bg: #05080a;
+        --panel: #0b1217;
+        --panel-2: #0e171d;
+        --border: #1b2a33;
+        --border-strong: #27404c;
+        --text: #d9e6ee;
+        --muted: #7f94a3;
+        --accent: #43e0b0;
+        --accent-dim: rgba(67, 224, 176, 0.12);
+        --accent-2: #57b8ff;
+        --danger: #ff6b6b;
+        --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        background: var(--bg);
+        min-height: 100vh;
+        background:
+          radial-gradient(900px 500px at 12% -10%, rgba(67, 224, 176, 0.07), transparent 60%),
+          radial-gradient(700px 420px at 110% 0%, rgba(87, 184, 255, 0.05), transparent 55%),
+          var(--bg);
         color: var(--text);
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-        font-size: 14px;
+        font-family: var(--mono);
+        font-size: 13px;
       }
       header {
         position: sticky;
@@ -35,47 +43,88 @@
         justify-content: space-between;
         gap: 12px;
         padding: 14px 18px;
-        background: rgba(11, 15, 20, 0.96);
+        background: rgba(5, 8, 10, 0.92);
         border-bottom: 1px solid var(--border);
-        backdrop-filter: blur(8px);
+        backdrop-filter: blur(10px);
       }
-      h1 { margin: 0; font-size: 18px; }
-      .muted { color: var(--muted); font-size: 12px; }
+      h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      h1::before { content: "▍"; color: var(--accent); margin-right: 7px; }
+      h1::after {
+        content: "_";
+        color: var(--accent);
+        margin-left: 2px;
+        animation: blink 1.15s steps(1) infinite;
+      }
+      @keyframes blink { 50% { opacity: 0; } }
+      .muted { color: var(--muted); font-size: 11px; }
       .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       .btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 8px 12px;
-        border-radius: 9px;
+        border-radius: 6px;
         border: 1px solid var(--border);
         background: var(--panel-2);
         color: var(--text);
         font: inherit;
-        font-size: 14px;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
         text-decoration: none;
         cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
       }
-      .btn.primary { background: var(--accent); border-color: var(--accent); color: #06110e; font-weight: 700; }
+      .btn:hover { border-color: var(--border-strong); color: #fff; }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #04100c;
+        font-weight: 700;
+        box-shadow: 0 0 18px rgba(67, 224, 176, 0.22);
+      }
       .btn:disabled { opacity: 0.6; cursor: default; }
       main { padding: 18px; max-width: 1500px; margin: 0 auto; }
       .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
       input[type="search"] {
         width: min(520px, 100%);
         padding: 10px 12px;
-        border-radius: 9px;
+        border-radius: 6px;
         border: 1px solid var(--border);
         background: var(--panel);
         color: var(--text);
         font: inherit;
+        font-size: 12px;
       }
-      .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+      input[type="search"]:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-dim);
+      }
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: rgba(11, 18, 23, 0.6);
+      }
       table { width: 100%; border-collapse: collapse; min-width: 1080px; }
-      th, td { padding: 11px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-      th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+      th, td { padding: 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+      th {
+        color: var(--muted);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        border-bottom: 1px solid var(--border-strong);
+      }
       tr:last-child td { border-bottom: 0; }
-      tbody tr:hover { background: var(--panel); }
-      .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+      tbody tr:hover { background: rgba(67, 224, 176, 0.035); }
+      .thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .thumb {
         position: relative;
         display: flex;
@@ -83,21 +132,35 @@
         justify-content: center;
         width: 84px;
         height: 84px;
-        border-radius: 8px;
+        padding: 0;
+        border-radius: 7px;
         overflow: hidden;
         border: 1px solid var(--border);
         background: var(--panel-2);
-        text-decoration: none;
         color: var(--muted);
-        font-size: 11px;
+        font: inherit;
+        font-size: 10px;
         text-align: center;
+        cursor: zoom-in;
+        transition: border-color 0.15s ease, transform 0.15s ease;
       }
+      .thumb:hover { border-color: var(--accent); transform: translateY(-1px); }
       .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
       .thumb .fallback { display: none; padding: 6px; }
       .thumb.broken img { display: none; }
       .thumb.broken .fallback { display: block; }
-      .plate { font-weight: 800; }
-      .phase { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); font-size: 12px; }
+      .plate { font-weight: 700; letter-spacing: 0.04em; color: #fff; }
+      .phase {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(87, 184, 255, 0.35);
+        background: rgba(87, 184, 255, 0.08);
+        color: var(--accent-2);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
       .ver-texto {
         display: inline-flex;
         align-items: center;
@@ -107,15 +170,18 @@
         background: none;
         color: var(--accent);
         font: inherit;
-        font-size: 13px;
+        font-size: 12px;
+        letter-spacing: 0.03em;
         cursor: pointer;
       }
       .ver-texto:hover { text-decoration: underline; }
       .reportes { display: grid; gap: 12px; }
       .reporte {
         border: 1px solid var(--border);
-        border-radius: 10px;
-        background: var(--panel-2);
+        border-radius: 8px;
+        background:
+          linear-gradient(180deg, rgba(67, 224, 176, 0.05), rgba(67, 224, 176, 0) 34%),
+          var(--panel-2);
         overflow: hidden;
       }
       .reporte-titulo {
@@ -123,45 +189,39 @@
         align-items: center;
         gap: 8px;
         padding: 8px 12px;
-        background: rgba(76, 194, 166, 0.08);
         border-bottom: 1px solid var(--border);
         color: var(--accent);
-        font-size: 12px;
+        font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.14em;
         text-transform: uppercase;
       }
-      .reporte-titulo::before {
-        content: "";
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--accent);
-      }
+      .reporte-titulo::before { content: "▸"; font-size: 10px; }
       .reporte-grid {
         display: grid;
-        grid-template-columns: 128px minmax(0, 1fr);
+        grid-template-columns: 120px minmax(0, 1fr);
         gap: 6px 12px;
         padding: 12px;
       }
       .campo-nombre {
         color: var(--muted);
-        font-size: 11px;
-        letter-spacing: 0.04em;
+        font-size: 10px;
+        letter-spacing: 0.1em;
         text-transform: uppercase;
         padding-top: 2px;
       }
-      .campo-valor { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
-      .campo-valor.vacio { color: #5f6f80; }
+      .campo-nombre::before { content: "› "; color: var(--accent); opacity: 0.55; }
+      .campo-valor { color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
+      .campo-valor.vacio { color: #53656f; }
       .campo-valor.destacado { color: var(--accent); font-weight: 700; }
       .reporte-notas { padding: 0 12px 12px; display: grid; gap: 6px; }
       .reporte-nota {
         padding: 8px 10px;
-        border-left: 3px solid var(--accent);
-        background: var(--panel);
-        border-radius: 0 8px 8px 0;
+        border-left: 2px solid var(--accent);
+        background: rgba(67, 224, 176, 0.05);
+        border-radius: 0 6px 6px 0;
         color: var(--text);
-        font-size: 13px;
+        font-size: 12.5px;
         overflow-wrap: anywhere;
       }
       .modal {
@@ -172,17 +232,17 @@
         align-items: flex-start;
         justify-content: center;
         padding: 24px;
-        background: rgba(3, 6, 10, 0.74);
-        backdrop-filter: blur(4px);
+        background: rgba(2, 5, 7, 0.82);
+        backdrop-filter: blur(6px);
         overflow-y: auto;
       }
       .modal[hidden] { display: none; }
       .modal-card {
-        width: min(780px, 100%);
+        width: min(800px, 100%);
         background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        box-shadow: 0 0 0 1px rgba(67, 224, 176, 0.07), 0 30px 80px rgba(0, 0, 0, 0.65);
       }
       .modal-head {
         position: sticky;
@@ -193,11 +253,27 @@
         gap: 12px;
         padding: 14px 16px;
         border-bottom: 1px solid var(--border);
-        border-radius: 14px 14px 0 0;
-        background: var(--panel);
+        border-radius: 10px 10px 0 0;
+        background: rgba(11, 18, 23, 0.98);
       }
-      .modal-title { font-size: 15px; font-weight: 700; }
+      .modal-title { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
       .modal-body { padding: 16px; display: grid; gap: 12px; }
+      .lightbox { align-items: center; }
+      .lightbox-card {
+        display: grid;
+        gap: 10px;
+        justify-items: end;
+        max-width: min(1100px, 96vw);
+      }
+      .lightbox-card img {
+        justify-self: center;
+        max-width: 100%;
+        max-height: 80vh;
+        object-fit: contain;
+        border-radius: 8px;
+        border: 1px solid var(--border-strong);
+        background: #000;
+      }
       .empty, .error { padding: 28px; text-align: center; color: var(--muted); font-size: 14px; }
       .error { color: var(--danger); }
       .spinner {
@@ -213,6 +289,11 @@
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (max-width: 640px) {
         header, main { padding: 12px; }
+        .reporte-grid { grid-template-columns: 100px minmax(0, 1fr); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        h1::after { animation: none; }
+        .thumb, .btn { transition: none; }
       }
     </style>
   </head>
@@ -251,6 +332,13 @@
       </div>
     </div>
 
+    <div id="lightbox" class="modal lightbox" hidden>
+      <div class="lightbox-card">
+        <button id="lightboxClose" class="btn" type="button">Cerrar</button>
+        <img id="lightboxImg" alt="Vista previa" referrerpolicy="no-referrer" />
+      </div>
+    </div>
+
     <script>
       let rows = [];
       let sheetName = "";
@@ -270,6 +358,9 @@
       const modalMeta = document.getElementById("modalMeta");
       const modalBody = document.getElementById("modalBody");
       const modalClose = document.getElementById("modalClose");
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightboxImg");
+      const lightboxClose = document.getElementById("lightboxClose");
 
       function escapeHtml(value) {
         return String(value ?? "")
@@ -396,22 +487,20 @@
           .map((row, rowIndex) => {
             const fotos = row.fotos || [];
             const previews = row.previews || [];
-            const maxThumbs = 8;
+            const maxThumbs = 10;
             const extra = fotos.length > maxThumbs ? fotos.length - maxThumbs : 0;
             const thumbs = fotos.length
               ? `<div class="thumbs">${fotos
                   .slice(0, maxThumbs)
                   .map((url, index) => {
                     const preview = previews[index] || url;
-                    return `<a class="thumb" href="${escapeHtml(
-                      url,
-                    )}" target="_blank" rel="noopener" title="Abrir foto">
+                    return `<button class="thumb" type="button" data-row="${rowIndex}" data-img="${index}" title="Ver foto">
                       <img src="${escapeHtml(
                         preview,
                       )}" alt="Foto" loading="lazy" referrerpolicy="no-referrer"
                         onerror="this.closest('.thumb').classList.add('broken')" />
-                      <span class="fallback">Abrir foto</span>
-                    </a>`;
+                      <span class="fallback">Ver foto</span>
+                    </button>`;
                   })
                   .join("")}${extra ? `<span class="muted">+${extra} más</span>` : ""}</div>`
               : '<span class="muted">—</span>';
@@ -526,8 +615,19 @@
           .sort((a, b) => posicion(a.key) - posicion(b.key) || a.index - b.index);
       }
 
-      function renderReporte(block) {
-        const filas = ordenarCampos(block.campos)
+      function aplicarHora(campos, hora) {
+        if (!hora) return campos;
+        let fecha = campos.find((campo) => campo.key === "FECHA");
+        if (!fecha) {
+          fecha = { key: "FECHA", name: "FECHA", value: "" };
+          campos.unshift(fecha);
+        }
+        fecha.value = fecha.value ? `${fecha.value} - ${hora}` : hora;
+        return campos;
+      }
+
+      function renderReporte(block, hora) {
+        const filas = aplicarHora(ordenarCampos(block.campos), hora)
           .map((campo) => {
             const valor = campo.value || "";
             const clases = ["campo-valor"];
@@ -550,7 +650,7 @@
         </div>`;
       }
 
-      function renderTexto(texto) {
+      function renderTexto(texto, hora) {
         const chunks = String(texto || "")
           .split(/\n\s*\n/)
           .map((chunk) => chunk.trim())
@@ -560,22 +660,34 @@
           .filter((block) => block.campos.length || block.titulo || block.notas.length);
 
         if (!blocks.length) return '<div class="muted">Sin texto.</div>';
-        return `<div class="reportes">${blocks.map(renderReporte).join("")}</div>`;
+        return blocks.map((block) => renderReporte(block, hora)).join("");
       }
 
-      function openReporte(row) {
-        modalTitle.textContent = `${row.placa || "Sin placa"} · ${row.remitente || "Sin remitente"}`;
-        modalSub.textContent = [row.fecha, row.hora, row.fase, row.estado]
-          .filter(Boolean)
-          .join(" · ");
-        modalMeta.textContent = [
+      function resumenPersonal(row) {
+        return [
           row.cabinero ? `Cabinero: ${row.cabinero}` : "",
           row.libre ? `Libre: ${row.libre}` : "",
           row.copiloto ? `Copiloto: ${row.copiloto}` : "",
         ]
           .filter(Boolean)
           .join(" · ");
-        modalBody.innerHTML = renderTexto(row.texto);
+      }
+
+      function openReporte(row) {
+        const hitos = (row.hitos || []).filter((hito) => hito.texto);
+        const textoTodo = (row.hitos || []).map((hito) => hito.texto || "").join(" ");
+        const personalEnTexto = /CABINERO|CABINA|LIBRE|COPILOTO/i.test(textoTodo);
+
+        modalTitle.textContent = `${row.placa || "Sin placa"} · ${row.remitente || "Sin remitente"}`;
+        modalSub.textContent = [row.fecha, row.hora, row.fase, row.estado]
+          .filter(Boolean)
+          .join(" · ");
+        modalMeta.textContent = personalEnTexto ? "" : resumenPersonal(row);
+
+        const contenido = hitos.length
+          ? hitos.map((hito) => renderTexto(hito.texto, hito.hora)).join("")
+          : renderTexto(row.texto, row.hora);
+        modalBody.innerHTML = `<div class="reportes">${contenido}</div>`;
         modal.hidden = false;
       }
 
@@ -583,7 +695,28 @@
         modal.hidden = true;
       }
 
+      function openLightbox(src) {
+        lightboxImg.src = src;
+        lightbox.hidden = false;
+      }
+
+      function closeLightbox() {
+        lightbox.hidden = true;
+        lightboxImg.removeAttribute("src");
+      }
+
       content.addEventListener("click", (event) => {
+        const thumb = event.target.closest(".thumb");
+        if (thumb) {
+          const row = lastVisible[Number(thumb.dataset.row)];
+          if (!row) return;
+          const index = Number(thumb.dataset.img);
+          const src =
+            (row.previews && row.previews[index]) || (row.fotos && row.fotos[index]) || "";
+          if (src) openLightbox(src);
+          return;
+        }
+
         const button = event.target.closest(".ver-texto");
         if (!button) return;
         const row = lastVisible[Number(button.dataset.idx)];
@@ -594,8 +727,14 @@
       modal.addEventListener("click", (event) => {
         if (event.target === modal) closeModal();
       });
+      lightboxClose.addEventListener("click", closeLightbox);
+      lightbox.addEventListener("click", (event) => {
+        if (event.target === lightbox) closeLightbox();
+      });
       document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && !modal.hidden) closeModal();
+        if (event.key !== "Escape") return;
+        if (!lightbox.hidden) closeLightbox();
+        else if (!modal.hidden) closeModal();
       });
 
       search.addEventListener("input", render);
