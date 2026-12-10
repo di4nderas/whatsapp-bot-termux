@@ -12,6 +12,33 @@ const PHOTO_HEADERS = [
   "Última actualización",
 ];
 
+const RESGUARDO_HEADERS = [
+  "Reporte",
+  "Servicio",
+  "Secuencia",
+  "Fase",
+  "Estado",
+  "Fecha",
+  "Hora",
+  "Grupo",
+  "Remitente",
+  "Cuenta",
+  "Placa",
+  "Cabinero",
+  "Libre",
+  "Copiloto",
+  "Origen",
+  "Destino",
+  "Tipo",
+  "Total puntos",
+  "Texto completo",
+  "Cantidad",
+  "Fotos",
+  "Vista previa",
+  "IA",
+  "Última actualización",
+];
+
 const WEEKDAY_LABELS = [
   { value: 1, label: "L" },
   { value: 2, label: "M" },
@@ -255,6 +282,7 @@ function applyBotState(bot) {
     .join("");
 
   renderPhotosStatus(bot.photos);
+  renderResguardoStatus(bot.resguardos);
 }
 
 function setLinkMode(mode) {
@@ -328,6 +356,23 @@ function renderConfig() {
   $("photosShowToken").checked = false;
   $("photosTelegramToken").type = "password";
 
+  $("resguardosEnabled").checked = Boolean(config.resguardos?.enabled);
+  $("resguardosGroup").value = config.resguardos?.group || "";
+  $("resguardosWindowMinutes").value = config.resguardos?.windowMinutes ?? 240;
+  $("resguardosTelegramToken").value = config.resguardos?.telegramToken || "";
+  $("resguardosTelegramChatId").value = config.resguardos?.telegramChatId || "";
+  $("resguardosSheetId").value = config.resguardos?.sheetId || "";
+  $("resguardosSheetName").value = config.resguardos?.sheetName || "Resguardos";
+  $("resguardosWebhookUrl").value = config.resguardos?.webhookUrl || "";
+  $("resguardosWebhookSecret").value = config.resguardos?.webhookSecret || "";
+  $("resguardosShowToken").checked = false;
+  $("resguardosTelegramToken").type = "password";
+  $("resguardosGoogleAiEnabled").checked = Boolean(config.resguardos?.googleAiEnabled);
+  $("resguardosGoogleApiKey").value = config.resguardos?.googleApiKey || "";
+  $("resguardosGoogleModel").value = config.resguardos?.googleModel || "gemini-3.5-flash-lite";
+  $("resguardosShowGoogleKey").checked = false;
+  $("resguardosGoogleApiKey").type = "password";
+
   renderPhotoHeaders();
   renderRules();
   renderLastUpdate();
@@ -396,6 +441,21 @@ function collectConfig() {
       sheetName: $("photosSheetName").value.trim() || "Fotos",
       webhookUrl: $("photosWebhookUrl").value.trim(),
       webhookSecret: $("photosWebhookSecret").value.trim(),
+    },
+    resguardos: {
+      ...(base.resguardos || {}),
+      enabled: $("resguardosEnabled").checked,
+      group: $("resguardosGroup").value.trim(),
+      windowMinutes: Number($("resguardosWindowMinutes").value) || 240,
+      telegramToken: $("resguardosTelegramToken").value.trim(),
+      telegramChatId: $("resguardosTelegramChatId").value.trim(),
+      sheetId: $("resguardosSheetId").value.trim(),
+      sheetName: $("resguardosSheetName").value.trim() || "Resguardos",
+      webhookUrl: $("resguardosWebhookUrl").value.trim(),
+      webhookSecret: $("resguardosWebhookSecret").value.trim(),
+      googleAiEnabled: $("resguardosGoogleAiEnabled").checked,
+      googleApiKey: $("resguardosGoogleApiKey").value.trim(),
+      googleModel: $("resguardosGoogleModel").value.trim() || "gemini-3.5-flash-lite",
     },
   };
 }
@@ -717,6 +777,49 @@ function renderPhotosStatus(photos) {
     .join("");
 }
 
+function renderResguardoStatus(resguardos) {
+  const badge = $("resguardosBadge");
+  if (!badge) return;
+
+  const enabled = Boolean(resguardos?.enabled);
+  badge.textContent = enabled ? "Activo" : "Apagado";
+  badge.className = `badge ${enabled ? "ok" : ""}`;
+
+  const stats = resguardos?.stats || {};
+  const services = resguardos?.services || [];
+  $("resguardosStatus").innerHTML = [
+    ["Fotos subidas", stats.photosUploaded ?? 0],
+    ["Servicios abiertos", stats.openServices ?? 0],
+    ["Puntos/hitos", stats.hitos ?? 0],
+    ["Pendientes", stats.pending ?? 0],
+    ["Errores IA", stats.aiErrors ?? 0],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
+    )
+    .join("");
+
+  const list = $("resguardosList");
+  if (!list) return;
+  if (!services.length) {
+    list.innerHTML = '<p class="muted small">No hay servicios de resguardo abiertos.</p>';
+    return;
+  }
+  list.innerHTML = services
+    .map((service) => {
+      const hitos = (service.hitos || [])
+        .map((hito) => `${escapeHtml(hito.phase)}${hito.destino ? ` · ${escapeHtml(hito.destino)}` : ""} (${hito.count} foto${hito.count === 1 ? "" : "s"})`)
+        .join("<br>");
+      return `<div class="photo-batch">
+        <strong>${escapeHtml(service.sender)}</strong>
+        <small>${escapeHtml(service.group)} · ${escapeHtml(service.placa || service.cuenta || "")} · ${escapeHtml(service.status)}</small>
+        <small>${hitos || "Sin puntos todavía"}</small>
+      </div>`;
+    })
+    .join("");
+}
+
 async function copyText(text, message = "Copiado") {
   try {
     await navigator.clipboard.writeText(text);
@@ -872,6 +975,177 @@ async function flushPhotos() {
     toast("Pendientes enviados", "ok");
   } catch (error) {
     toast(error.message, "error");
+  }
+}
+
+async function loadResguardoGroups() {
+  const list = $("resguardoGroupList");
+  list.innerHTML = '<p class="muted small">Buscando grupos…</p>';
+  try {
+    const data = await api("/api/photos/groups");
+    const groups = data.groups || [];
+    const datalist = $("photoGroups");
+    datalist.innerHTML = "";
+    for (const group of groups) {
+      const option = document.createElement("option");
+      option.value = group.id;
+      option.label = group.name;
+      datalist.appendChild(option);
+    }
+    if (!groups.length) {
+      list.innerHTML =
+        '<p class="muted small">No se encontraron grupos. Comprueba que WhatsApp esté conectado.</p>';
+      return;
+    }
+    list.innerHTML = groups
+      .map(
+        (group) => `<button class="photo-group" type="button" data-id="${escapeHtml(
+          group.id,
+        )}"><strong>${escapeHtml(group.name)}</strong><small>${escapeHtml(
+          group.id,
+        )} · ${escapeHtml(group.size)} miembros</small></button>`,
+      )
+      .join("");
+    for (const button of list.querySelectorAll("button[data-id]")) {
+      button.addEventListener("click", () => {
+        $("resguardosGroup").value = button.dataset.id;
+        const name = button.querySelector("strong")?.textContent || "";
+        toast(`Grupo seleccionado: ${name}`, "ok");
+      });
+    }
+  } catch (error) {
+    list.innerHTML = "";
+    toast(error.message, "error");
+  }
+}
+
+async function detectResguardoTelegramChats() {
+  const box = $("resguardoTelegramChats");
+  box.innerHTML = '<p class="muted small">Consultando Telegram…</p>';
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/resguardos/telegram-chats");
+    const chats = data.chats || [];
+    if (!chats.length) {
+      box.innerHTML =
+        '<p class="muted small">No hay chats recientes. Escribe o publica algo en el destino y vuelve a intentar.</p>';
+      return;
+    }
+    box.innerHTML = chats
+      .map(
+        (chat) => `<button class="photo-chat" type="button" data-id="${escapeHtml(
+          chat.id,
+        )}"><strong>${escapeHtml(chat.title || chat.id)}</strong><small>${escapeHtml(
+          chat.id,
+        )} · ${escapeHtml(chat.type)}</small></button>`,
+      )
+      .join("");
+    for (const button of box.querySelectorAll("button[data-id]")) {
+      button.addEventListener("click", () => {
+        $("resguardosTelegramChatId").value = button.dataset.id;
+        toast("Destino de Telegram seleccionado", "ok");
+      });
+    }
+  } catch (error) {
+    box.innerHTML = "";
+    toast(error.message, "error");
+  }
+}
+
+async function testResguardoTelegram() {
+  const output = $("resguardosTelegramResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/resguardos/test-telegram", { method: "POST", body: "{}" });
+    output.textContent = `✅ Telegram respondió. Chat: ${data.chat.title || data.chat.id}`;
+    toast("Telegram de resguardos funciona", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+async function testResguardoWebhook() {
+  const output = $("resguardosWebhookResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/resguardos/test-webhook", { method: "POST", body: "{}" });
+    output.textContent = `✅ Webhook de Resguardos conectado.\n${JSON.stringify(data.response, null, 2)}`;
+    toast("Webhook de resguardos conectado", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+function generateResguardoSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const secret = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+  $("resguardosWebhookSecret").value = secret;
+  toast("Clave generada. Cópiala también en el Apps Script de Resguardos.", "ok");
+}
+
+async function testResguardoGoogle() {
+  const output = $("resguardosGoogleResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/resguardos/test-google", { method: "POST", body: "{}" });
+    output.textContent = `✅ Google AI respondió.\n${JSON.stringify(data.result, null, 2)}`;
+    toast("Google AI funciona", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+async function flushResguardos() {
+  try {
+    const data = await api("/api/resguardos/flush", { method: "POST", body: "{}" });
+    if (state.bot) state.bot.resguardos = data.resguardos;
+    renderResguardoStatus(data.resguardos);
+    toast("Pendientes de resguardos enviados", "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function formatResguardoDiagnostico(data) {
+  const hoy = data?.hoy || {};
+  const lines = [
+    `Día ${data?.dia || "—"}`,
+    `Recibidas: ${hoy.recibidas ?? 0} · Subidas: ${hoy.subidas ?? 0} · Fallidas: ${hoy.fallidas ?? 0}`,
+    `Reportes de texto: ${hoy.reportesTexto ?? 0} · Términos: ${hoy.terminos ?? 0} · Pendientes: ${hoy.pendientes ?? 0}`,
+    `IA: ${data?.ia?.enabled ? "sí" : "no"} · llamadas ${data?.ia?.calls ?? 0} · errores ${data?.ia?.errors ?? 0}`,
+  ];
+  const ultimos = (data?.ultimos || []).slice(0, 15);
+  if (ultimos.length) {
+    lines.push("", "Últimos movimientos:");
+    for (const item of ultimos) {
+      const hora = new Date(item.at).toLocaleTimeString();
+      const quien = item.sender || "";
+      const extra = item.error ? ` · ${item.error}` : "";
+      lines.push(`${hora} ${item.state}${quien ? ` · ${quien}` : ""}${extra}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+async function showResguardoDiagnostico() {
+  const box = $("resguardosDiagnostico");
+  if (!box) return;
+  box.classList.remove("hidden");
+  box.textContent = "Consultando…";
+  try {
+    const data = await api("/api/resguardos/diagnostico");
+    box.textContent = formatResguardoDiagnostico(data);
+  } catch (error) {
+    box.textContent = `No se pudo obtener el diagnóstico: ${error.message}`;
   }
 }
 
@@ -1535,6 +1809,29 @@ function bindEvents() {
     showPhotoDiagnostico().catch((error) => toast(error.message, "error"));
   });
 
+  $("btnDetectResguardoGroups").addEventListener("click", () => {
+    loadResguardoGroups().catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestResguardoTelegram").addEventListener("click", () => {
+    testResguardoTelegram().catch((error) => toast(error.message, "error"));
+  });
+  $("btnDetectResguardoTelegramChats").addEventListener("click", () => {
+    detectResguardoTelegramChats().catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestResguardoWebhook").addEventListener("click", () => {
+    testResguardoWebhook().catch((error) => toast(error.message, "error"));
+  });
+  $("btnGenerateResguardoSecret").addEventListener("click", generateResguardoSecret);
+  $("btnTestResguardoGoogle").addEventListener("click", () => {
+    testResguardoGoogle().catch((error) => toast(error.message, "error"));
+  });
+  $("btnFlushResguardos").addEventListener("click", () => {
+    flushResguardos().catch((error) => toast(error.message, "error"));
+  });
+  $("btnResguardoDiagnostico").addEventListener("click", () => {
+    showResguardoDiagnostico().catch((error) => toast(error.message, "error"));
+  });
+
   $("scheduledForm").addEventListener("submit", createScheduled);
   $("scheduledType").addEventListener("change", syncScheduledType);
   $("scheduledFile").addEventListener("change", syncScheduledFile);
@@ -1573,6 +1870,19 @@ function bindEvents() {
   });
   $("photosShowToken").addEventListener("change", () => {
     $("photosTelegramToken").type = $("photosShowToken").checked ? "text" : "password";
+  });
+  $("btnSaveResguardos").addEventListener("click", async () => {
+    try {
+      await saveConfig("Configuración de resguardos guardada");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  $("resguardosShowToken").addEventListener("change", () => {
+    $("resguardosTelegramToken").type = $("resguardosShowToken").checked ? "text" : "password";
+  });
+  $("resguardosShowGoogleKey").addEventListener("change", () => {
+    $("resguardosGoogleApiKey").type = $("resguardosShowGoogleKey").checked ? "text" : "password";
   });
 
   $("newChatForm").addEventListener("submit", async (event) => {

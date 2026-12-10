@@ -151,6 +151,7 @@ export function normalizeConfig(raw, defaults) {
   const ai = merged.ai || {};
   const access = merged.access || {};
   const photos = merged.photos || {};
+  const resguardos = merged.resguardos || {};
   const updates = merged.updates || {};
   const scheduler = merged.scheduler || {};
 
@@ -205,6 +206,22 @@ export function normalizeConfig(raw, defaults) {
       sheetName: asString(photos.sheetName, "Fotos", 120).trim() || "Fotos",
       webhookUrl: asString(photos.webhookUrl, "", 800).trim(),
       webhookSecret: asString(photos.webhookSecret, "", 240).trim(),
+    },
+    resguardos: {
+      enabled: asBoolean(resguardos.enabled, false),
+      group: asString(resguardos.group, "", 240).trim(),
+      windowMinutes: Math.round(asNumber(resguardos.windowMinutes, 240, 5, 1440)),
+      telegramToken: asString(resguardos.telegramToken, "", 240).trim(),
+      telegramChatId: asString(resguardos.telegramChatId, "", 120).trim(),
+      sheetId: asString(resguardos.sheetId, "", 240).trim(),
+      sheetName: asString(resguardos.sheetName, "Resguardos", 120).trim() || "Resguardos",
+      webhookUrl: asString(resguardos.webhookUrl, "", 800).trim(),
+      webhookSecret: asString(resguardos.webhookSecret, "", 240).trim(),
+      googleAiEnabled: asBoolean(resguardos.googleAiEnabled, false),
+      googleApiKey: asString(resguardos.googleApiKey, "", 300).trim(),
+      googleModel:
+        asString(resguardos.googleModel, "gemini-3.5-flash-lite", 120).trim() ||
+        "gemini-3.5-flash-lite",
     },
     updates: {
       autoCheck: asBoolean(updates.autoCheck, true),

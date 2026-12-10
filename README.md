@@ -276,6 +276,42 @@ Cómo interpretar los números:
 
 Ojo con la hoja: la columna **Fecha** es la del **inicio de la ráfaga**, no la de cada foto. Varias tandas seguidas de la misma persona pueden caer en una sola fila; lo que cuenta es **Cantidad**.
 
+### 7.2. Reportes de resguardo (función separada)
+
+La pestaña **Resguardos** es independiente del archivo de fotos de arriba: no modifica su grupo, su ráfaga, su pestaña `Fotos` ni su subida a Telegram. Sirve para un grupo operativo donde varios resguardos entremezclan sus reportes en las mañanas.
+
+Cómo ordena cada servicio:
+
+- El texto y las fotos de un mismo reporte los envía **la misma persona**; la agrupación se hace por remitente, aunque otros resguardos escriban entre medias.
+- El primer reporte cuenta como **Punto 1**. En un servicio simple, después llega el término. En un multipunto, los siguientes reportes del mismo remitente son Punto 2, Punto 3, etc.
+- `ORIGEN` se mantiene como origen inicial; `DESTINO` es el punto reportado en ese hito.
+- El cierre se reconoce por **`TERMINO DE SERVICIO`** o **`REPORTE FINAL`**, como mensaje independiente o dentro del último reporte.
+- Cada punto genera **una fila** en la pestaña configurada (por defecto `Resguardos`), con el texto completo y los enlaces/preview de sus fotos ya subidas a su propio destino de Telegram.
+- Telegram puede ser el **mismo bot** del respaldo, pero con un **grupo/canal privado distinto**: se configura su token y su nuevo `chat_id` en la pestaña Resguardos.
+- Google Sheets usa un **Apps Script separado** (`google-apps-script-resguardos/`), para no tocar el webhook de Fotos. Los pasos están en [`google-apps-script-resguardos/README.md`](google-apps-script-resguardos/README.md).
+
+Plantilla textual acordada:
+
+```text
+*REPORTE DE SERVICIO*
+FECHA: 10/12/2026
+CUENTA: ADIDAS
+PLACA: BM8714
+ORIGEN: DINET HUACHIPA
+DESTINO: MINKA
+TIPO: MULTIPUNTO - 3 PUNTOS
+CABINERO: GIRON NOLE BRAYAN
+LIBRE:
+COPILOTO:
+OBSERVACIONES:
+```
+
+Los campos sin información quedan en blanco. Para puntos siguientes basta repetir el formato base; lo que no cambie (tipo, cabinero, origen, etc.) se hereda del servicio abierto.
+
+La **IA de Google** (opcional, clave de Google AI Studio) solo interpreta variantes ambiguas, como «llegada a Minka, segundo punto de entrega» o «servicio culminado». La secuencia, el total de puntos y el cierre explícito los determinan las reglas locales, así que si la IA no tiene cuota o falla, el reporte igual se registra. Revisa la cuota activa de tu proyecto en AI Studio; en el nivel gratuito el contenido puede usarse para mejorar productos.
+
+API equivalente: `POST /api/resguardos/test-telegram`, `POST /api/resguardos/test-webhook`, `POST /api/resguardos/test-google`, `GET /api/resguardos/telegram-chats`, `POST /api/resguardos/flush` y `GET /api/resguardos/diagnostico`.
+
 ---
 
 ## 8. Mensajes programados
@@ -349,6 +385,8 @@ termux/
 │   ├── config.json          Tus cambios de configuración
 │   ├── photo-queue.json     Fotos pendientes de subir a la hoja
 │   ├── photos-log.jsonl     Registro por foto (diagnóstico)
+│   ├── resguardos-queue.json Servicios/puntos de resguardo pendientes
+│   ├── resguardos-log.jsonl  Registro de resguardos (diagnóstico)
 │   ├── seguridad.json       PIN de acceso (hash scrypt; nunca el PIN)
 │   ├── programados.json     Mensajes programados (texto y adjuntos)
 │   ├── adjuntos/            Fotos y audios de los mensajes programados
@@ -364,6 +402,7 @@ termux/
 │   ├── server.js            API + SSE + archivos estáticos
 │   ├── whatsapp.js          Baileys: QR, pairing, mensajes, reconexión
 │   ├── photo-archive.js     Fotos → Telegram → Google Sheets (webhook)
+│   ├── resguardo-reports.js Reportes de resguardo por remitente (pestaña Resguardos)
 │   ├── scheduler.js         Mensajes programados (único, diario, semanal)
 │   ├── attachments.js       Validación y almacenamiento de fotos y audios
 │   ├── security.js          PIN de acceso, sesión y bloqueo por intentos
@@ -376,6 +415,9 @@ termux/
 ├── google-apps-script/      Script y web app para Google Sheets
 │   ├── Code.gs              Recibe el webhook y escribe en la hoja
 │   ├── Index.html           Web app con miniaturas
+│   └── README.md            Guía de montaje paso a paso
+├── google-apps-script-resguardos/ Script separado de reportes de resguardo
+│   ├── Code.gs              Webhook de Resguardos (una fila por punto)
 │   └── README.md            Guía de montaje paso a paso
 ├── install.sh               Instalación en Termux
 ├── start.sh                 Arranque manual
@@ -461,6 +503,9 @@ Es el bloqueo por inactividad: si nadie toca la interfaz durante el tiempo elegi
 
 **Quiero empezar de cero con WhatsApp.**
 Desvincular desde la interfaz. Borra `data/auth/` y vuelve a conectar.
+
+**Un reporte de resguardo quedó mezclado o incompleto.**
+Comprueba en la pestaña **Resguardos** que el grupo configurado, el destino de Telegram y el webhook sean los de esta función (no los de Fotos). El texto y las fotos de cada punto deben enviarlos la misma persona; si el siguiente punto todavía no llegó, la fila queda `EN CURSO`. Si falta `TERMINO DE SERVICIO`/`REPORTE FINAL`, quedará pendiente de cierre hasta que llegue o expire por inactividad. Pulsa **Diagnóstico** y **Enviar pendientes** en Resguardos para ver la cola.
 
 **Faltan fotos en la hoja o en el visor.**
 Pulsa **Diagnóstico** en la pestaña Fotos. Si `pendientes > 0`, pulsa **Enviar pendientes**. Si `noDescifradas > 0`, WhatsApp no entregó la clave de ese mensaje (direcciones LID) y esa foto no se puede recuperar: hay que reenviarla al grupo. Recuerda que la **Fecha** de la hoja es la del inicio de la ráfaga, así que varias tandas pueden compartir fila: compara **Cantidad**, no el número de filas.

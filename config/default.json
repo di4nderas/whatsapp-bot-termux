@@ -65,6 +65,20 @@
     "webhookUrl": "",
     "webhookSecret": ""
   },
+  "resguardos": {
+    "enabled": false,
+    "group": "",
+    "windowMinutes": 240,
+    "telegramToken": "",
+    "telegramChatId": "",
+    "sheetId": "",
+    "sheetName": "Resguardos",
+    "webhookUrl": "",
+    "webhookSecret": "",
+    "googleAiEnabled": false,
+    "googleApiKey": "",
+    "googleModel": "gemini-3.5-flash-lite"
+  },
   "updates": {
     "autoCheck": true,
     "checkIntervalHours": 6

@@ -330,6 +330,31 @@ export function createServer({
     response.json(await bot.photoArchive.diagnostico());
   });
 
+  app.post("/api/resguardos/test-telegram", async (_request, response) => {
+    response.json(await bot.resguardoReports.testTelegram());
+  });
+
+  app.post("/api/resguardos/test-webhook", async (_request, response) => {
+    response.json(await bot.resguardoReports.testWebhook());
+  });
+
+  app.post("/api/resguardos/test-google", async (_request, response) => {
+    response.json(await bot.resguardoReports.testGoogleAi());
+  });
+
+  app.get("/api/resguardos/telegram-chats", async (_request, response) => {
+    response.json(await bot.resguardoReports.listTelegramChats());
+  });
+
+  app.post("/api/resguardos/flush", async (_request, response) => {
+    await bot.resguardoReports.flushAll();
+    response.json({ resguardos: bot.resguardoReports.snapshot() });
+  });
+
+  app.get("/api/resguardos/diagnostico", async (_request, response) => {
+    response.json(await bot.resguardoReports.diagnostico());
+  });
+
   app.get("/api/ai/status", async (_request, response) => {
     const result = await ai.listModels();
     response.json({

@@ -498,6 +498,190 @@
         </div>
       </section>
 
+      <section class="view hidden" id="view-resguardos">
+        <div class="card">
+          <div class="card-head">
+            <h2>Reportes de resguardo</h2>
+            <span id="resguardosBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            Función separada del respaldo de fotos. Cada servicio se ordena por
+            remitente: el primer reporte es el Punto 1 y los siguientes mensajes
+            de la misma persona avanzan de punto, aunque otros resguardos se
+            entremezclen en el grupo. Las fotos de cada punto se suben a su
+            propio destino de Telegram y se registra una fila por punto en Sheets.
+          </p>
+          <label class="check">
+            <input id="resguardosEnabled" type="checkbox" /> Activar reportes de resguardo
+          </label>
+          <label>
+            Grupo de WhatsApp
+            <input
+              id="resguardosGroup"
+              list="photoGroups"
+              placeholder="Nombre exacto o código 1203630...@g.us"
+            />
+          </label>
+          <div class="row gap wrap">
+            <button id="btnDetectResguardoGroups" class="btn small" type="button">
+              Ver grupos detectados
+            </button>
+          </div>
+          <div id="resguardoGroupList" class="photo-group-list"></div>
+          <div class="grid2">
+            <label>
+              Minutos sin actividad para cerrar
+              <input
+                id="resguardosWindowMinutes"
+                type="number"
+                min="5"
+                max="1440"
+                step="1"
+              />
+            </label>
+            <label>
+              Pestaña de la hoja
+              <input id="resguardosSheetName" placeholder="Resguardos" />
+            </label>
+          </div>
+          <p class="muted small">
+            El primer reporte cuenta como Punto 1. En un servicio simple, después
+            viene el término; en uno multipunto vienen el Punto 2, el Punto 3, etc.
+            El cierre se reconoce por “TERMINO DE SERVICIO” o “REPORTE FINAL”.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Telegram de resguardos</h2>
+            <button id="btnTestResguardoTelegram" class="btn small" type="button">
+              Probar Telegram
+            </button>
+          </div>
+          <p class="muted small">
+            Puede ser el mismo bot del respaldo, pero debe ser un grupo/canal
+            privado distinto, con el bot como administrador.
+          </p>
+          <label>
+            Token del bot
+            <input
+              id="resguardosTelegramToken"
+              type="password"
+              autocomplete="off"
+              placeholder="123456789:AA..."
+            />
+          </label>
+          <label class="check">
+            <input id="resguardosShowToken" type="checkbox" /> Mostrar token
+          </label>
+          <label>
+            Grupo o canal de destino
+            <input id="resguardosTelegramChatId" placeholder="-1001234567890 o @micanal" />
+          </label>
+          <div class="row gap wrap">
+            <button id="btnDetectResguardoTelegramChats" class="btn small" type="button">
+              Ver chats recientes
+            </button>
+          </div>
+          <div id="resguardoTelegramChats" class="photo-chat-list"></div>
+          <pre id="resguardosTelegramResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Google Sheets de resguardos</h2>
+            <button id="btnTestResguardoWebhook" class="btn small" type="button">
+              Probar webhook
+            </button>
+          </div>
+          <p class="muted small">
+            Usa el proyecto de Apps Script separado de la carpeta
+            <strong>google-apps-script-resguardos</strong> para no tocar el webhook
+            de Fotos.
+          </p>
+          <label>
+            ID de la hoja de Google
+            <input id="resguardosSheetId" placeholder="1AbC..." />
+          </label>
+          <label>
+            URL del webhook de Apps Script
+            <input
+              id="resguardosWebhookUrl"
+              placeholder="https://script.google.com/macros/s/.../exec"
+            />
+          </label>
+          <label>
+            Clave secreta
+            <div class="row gap">
+              <input id="resguardosWebhookSecret" placeholder="Se genera automáticamente" />
+              <button id="btnGenerateResguardoSecret" class="btn small" type="button">
+                Generar
+              </button>
+            </div>
+          </label>
+          <pre id="resguardosWebhookResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>IA de Google (opcional)</h2>
+            <button id="btnTestResguardoGoogle" class="btn small" type="button">
+              Probar IA
+            </button>
+          </div>
+          <p class="muted small">
+            Interpreta variantes ambiguas, como “llegada a Minka, segundo punto”
+            o “servicio culminado”. Las reglas de secuencia y cierre siguen
+            mandando. En el nivel gratuito revisa la cuota de tu proyecto en
+            Google AI Studio.
+          </p>
+          <label class="check">
+            <input id="resguardosGoogleAiEnabled" type="checkbox" /> Usar IA para
+            variantes ambiguas
+          </label>
+          <label>
+            API key de Google AI Studio
+            <input
+              id="resguardosGoogleApiKey"
+              type="password"
+              autocomplete="off"
+              placeholder="AIza..."
+            />
+          </label>
+          <label class="check">
+            <input id="resguardosShowGoogleKey" type="checkbox" /> Mostrar API key
+          </label>
+          <label>
+            Modelo
+            <input id="resguardosGoogleModel" placeholder="gemini-3.5-flash-lite" />
+          </label>
+          <pre id="resguardosGoogleResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Estado de resguardos</h2>
+            <div class="row gap">
+              <button id="btnResguardoDiagnostico" class="btn small" type="button">
+                Diagnóstico
+              </button>
+              <button id="btnFlushResguardos" class="btn small" type="button">
+                Enviar pendientes
+              </button>
+            </div>
+          </div>
+          <div id="resguardosStatus" class="stats"></div>
+          <div id="resguardosList" class="photo-batch-list"></div>
+          <pre id="resguardosDiagnostico" class="photo-diagnostico hidden"></pre>
+        </div>
+
+        <div class="row gap wrap">
+          <button id="btnSaveResguardos" class="btn primary" type="button">
+            Guardar configuración de resguardos
+          </button>
+        </div>
+      </section>
+
       <section class="view hidden" id="view-ajustes">
         <div class="card">
           <h2>Respuestas</h2>
@@ -677,6 +861,7 @@
       <button data-tab="fotos">Fotos</button>
       <button data-tab="ajustes">Ajustes</button>
       <button data-tab="actualizaciones">Updates</button>
+      <button data-tab="resguardos">Resguardos</button>
       <button data-tab="registro">Log</button>
     </nav>
 

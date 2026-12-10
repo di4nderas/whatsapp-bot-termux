@@ -12,6 +12,7 @@ import makeWASocket, {
 import QRCode from "qrcode";
 import { createLogger } from "./logger.js";
 import { PhotoArchive } from "./photo-archive.js";
+import { ResguardoReports } from "./resguardo-reports.js";
 import { applyTemplate, evaluateRules } from "./rules.js";
 
 const CLOSED_STATES = ["idle", "disconnected", "logged_out", "failed", "conflict"];
@@ -172,11 +173,19 @@ export class WhatsAppBot extends EventEmitter {
       resolveGroupName: (jid) => this.resolveGroupName(jid),
       onLog: (level, message) => this.emitLog(level, message),
     });
+    this.resguardoReports = new ResguardoReports({
+      config,
+      logger,
+      dataDir,
+      resolveGroupName: (jid) => this.resolveGroupName(jid),
+      onLog: (level, message) => this.emitLog(level, message),
+    });
   }
 
   setConfig(config) {
     this.config = config;
     this.photoArchive.setConfig(config);
+    this.resguardoReports.setConfig(config);
   }
 
   hasSession() {
@@ -244,6 +253,7 @@ export class WhatsAppBot extends EventEmitter {
       lastAiMetrics: this.lastAiMetrics,
       queuedChats: this.debounces.size,
       photos: this.photoArchive.snapshot(),
+      resguardos: this.resguardoReports.snapshot(),
     };
   }
 
@@ -733,6 +743,11 @@ export class WhatsAppBot extends EventEmitter {
       /* ignorado */
     }
     try {
+      await this.resguardoReports.flushAll();
+    } catch {
+      /* ignorado */
+    }
+    try {
       await socket?.end(undefined);
     } catch {
       /* ignorado */
@@ -819,6 +834,7 @@ export class WhatsAppBot extends EventEmitter {
     const timestamp = Number(message.messageTimestamp) || Date.now() / 1000;
     const chatName = this.chatStore.nameFor(jid);
     const isPhotoGroup = this.photoArchive.isTargetChat(jid, chatName);
+    const isResguardoGroup = this.resguardoReports.isTargetChat(jid, chatName);
     const content = unwrapMessage(message.message);
     const imageMessage = content?.imageMessage || null;
 
@@ -837,36 +853,59 @@ export class WhatsAppBot extends EventEmitter {
       this.emit("chat", { jid });
     }
 
-    // Archivo de fotos: se hace antes del retorno de `fromMe` para incluir
-    // también las fotos que se envían desde el propio teléfono.
-    if (isGroupJid(jid) && isPhotoGroup && type === "notify" && imageMessage) {
-      const senderJid = fromMe
-        ? bareJid(this.me?.id || jid)
-        : bareJid(message.key.participant || jid);
-      const senderName = fromMe
-        ? this.me?.name || "Yo"
-        : message.pushName ||
-          this.chatStore.nameFor(senderJid) ||
-          phoneFromJid(senderJid) ||
-          senderJid;
+    const reportSenderJid = fromMe
+      ? bareJid(this.me?.id || jid)
+      : bareJid(message.key.participant || jid);
+    const reportSenderName = fromMe
+      ? this.me?.name || "Yo"
+      : message.pushName ||
+        this.chatStore.nameFor(reportSenderJid) ||
+        phoneFromJid(reportSenderJid) ||
+        reportSenderJid;
 
-      this.photoArchive
-        .handleImage({
+    if (isGroupJid(jid) && isResguardoGroup && type === "notify" && text) {
+      this.resguardoReports
+        .handleReportText({
           message,
           jid,
           chatName,
-          senderJid,
-          senderName,
-          download: () =>
-            downloadMediaMessage(message, "buffer", {}, {
-              logger: this.waLogger,
-              reuploadRequest: (msg) => this.socket?.updateMediaMessage?.(msg) ?? msg,
-            }),
+          senderJid: reportSenderJid,
+          senderName: reportSenderName,
+          text,
+          fromImageCaption: Boolean(imageMessage),
         })
         .catch((error) => {
           this.stats.errors += 1;
-          this.logger.warn(`Archivo de fotos: ${error.message}`);
+          this.logger.warn(`Resguardos: ${error.message}`);
         });
+    }
+
+    // Archivo de fotos: se hace antes del retorno de `fromMe` para incluir
+    // también las fotos que se envían desde el propio teléfono.
+    if (isGroupJid(jid) && type === "notify" && imageMessage) {
+      const senderJid = reportSenderJid;
+      const senderName = reportSenderName;
+      const download = () =>
+        downloadMediaMessage(message, "buffer", {}, {
+          logger: this.waLogger,
+          reuploadRequest: (msg) => this.socket?.updateMediaMessage?.(msg) ?? msg,
+        });
+
+      if (isResguardoGroup) {
+        this.resguardoReports
+          .handleReportImage({ message, jid, chatName, senderJid, senderName, download })
+          .catch((error) => {
+            this.stats.errors += 1;
+            this.logger.warn(`Resguardos (foto): ${error.message}`);
+          });
+      } else if (isPhotoGroup) {
+        this.photoArchive
+          .handleImage({ message, jid, chatName, senderJid, senderName, download })
+          .catch((error) => {
+            this.stats.errors += 1;
+            this.logger.warn(`Archivo de fotos: ${error.message}`);
+          });
+      }
     }
 
     if (fromMe) return;
@@ -875,9 +914,9 @@ export class WhatsAppBot extends EventEmitter {
     this.stats.received += 1;
     this.lastMessageAt = Date.now();
 
-    // En el grupo de fotos el bot no responde nada, ni a texto ni a media.
-    if (isPhotoGroup) {
-      this.emitLog("debug", `Mensaje ignorado en el grupo de fotos: ${chatName || jid}`);
+    // En el grupo de fotos/resguardos el bot no responde nada.
+    if (isPhotoGroup || isResguardoGroup) {
+      this.emitLog("debug", `Mensaje ignorado en grupo de archivo/resguardos: ${chatName || jid}`);
       return;
     }
 
