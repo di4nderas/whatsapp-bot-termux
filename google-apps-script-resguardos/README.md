@@ -42,10 +42,13 @@ Para no tocar el webhook de Fotos:
 
 1. Crea una hoja nueva o usa la misma hoja de cálculo, pero una pestaña
    distinta (`Resguardos` por defecto).
-2. Menú **Extensiones → Apps Script**.
-3. Crea un **proyecto nuevo y separado** (no el del archivo de fotos).
-4. Borra el contenido de `Code.gs` y pega el archivo [`Code.gs`](Code.gs) de
+2. Entra a [script.google.com](https://script.google.com) y crea un
+   **proyecto nuevo y separado** (no el del archivo de fotos).
+3. Borra el contenido de `Code.gs` y pega el archivo [`Code.gs`](Code.gs) de
    esta carpeta.
+4. Haz clic en **+ → HTML**, nómbralo **exactamente** `Index`, borra su
+   contenido y pega el archivo [`Index.html`](Index.html) de esta carpeta.
+   Ese `Index.html` es solo el visor web de Resguardos; el de Fotos queda intacto.
 5. En la pestaña **Resguardos** del bot genera una clave secreta y pégala en la
    primera línea del script:
 

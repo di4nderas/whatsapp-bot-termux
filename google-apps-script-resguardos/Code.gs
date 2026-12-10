@@ -82,6 +82,75 @@ function doPost(e) {
   }
 }
 
+function doGet() {
+  return HtmlService.createTemplateFromFile("Index")
+    .evaluate()
+    .setTitle("Resguardos de WhatsApp")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+/**
+ * Devuelve las filas para la web app (Index.html). La llama Index.html con
+ * google.script.run. Es solo lectura: la escritura sigue en doPost.
+ */
+function getRows() {
+  const stored = PropertiesService.getScriptProperties();
+  const sheetId = stored.getProperty("SHEET_ID");
+  const sheetName = stored.getProperty("SHEET_NAME") || SHEET_NAME_DEFAULT;
+
+  if (!sheetId) {
+    throw new Error(
+      "Todavía no hay una hoja configurada. Envía una prueba desde la pestaña Resguardos del bot.",
+    );
+  }
+
+  const sheet = getSheet(sheetId, sheetName);
+  ensureHeaders(sheet);
+
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) {
+    return { rows: [], sheetUrl: sheet.getParent().getUrl(), sheetName: sheet.getName() };
+  }
+
+  const headers = values.shift().map((value) => String(value));
+  const index = {};
+  headers.forEach((header, position) => {
+    index[header] = position;
+  });
+
+  const rows = values
+    .filter((row) => row[index["Reporte"]])
+    .map((row) => ({
+      reporte: cell(row, index, "Reporte"),
+      servicio: cell(row, index, "Servicio"),
+      secuencia: cell(row, index, "Secuencia"),
+      fase: cell(row, index, "Fase"),
+      estado: cell(row, index, "Estado"),
+      fecha: cell(row, index, "Fecha"),
+      hora: cell(row, index, "Hora"),
+      grupo: cell(row, index, "Grupo"),
+      remitente: cell(row, index, "Remitente"),
+      cuenta: cell(row, index, "Cuenta"),
+      placa: cell(row, index, "Placa"),
+      cabinero: cell(row, index, "Cabinero"),
+      libre: cell(row, index, "Libre"),
+      copiloto: cell(row, index, "Copiloto"),
+      origen: cell(row, index, "Origen"),
+      destino: cell(row, index, "Destino"),
+      tipo: cell(row, index, "Tipo"),
+      totalPuntos: cell(row, index, "Total puntos"),
+      texto: cell(row, index, "Texto completo"),
+      cantidad: Number(cell(row, index, "Cantidad")) || 0,
+      fotos: parseUrls(cell(row, index, "Fotos")),
+      previews: parseUrls(cell(row, index, "Vista previa")),
+      ia: cell(row, index, "IA"),
+      actualizado: formatDateTime(cell(row, index, "Última actualización")),
+    }))
+    .reverse();
+
+  return { rows, sheetUrl: sheet.getParent().getUrl(), sheetName: sheet.getName() };
+}
+
 function upsertRow(sheet, body) {
   ensureHeaders(sheet);
 
@@ -173,6 +242,26 @@ function ensureHeaders(sheet) {
   if (current.join("|") !== HEADERS.join("|") && sheet.getLastRow() === 1) {
     sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
   }
+}
+
+function cell(row, index, header) {
+  const position = index[header];
+  return position === undefined ? "" : row[position];
+}
+
+function parseUrls(value) {
+  if (!value) return [];
+  return String(value)
+    .split(/\n+/)
+    .map((url) => url.trim())
+    .filter(Boolean);
+}
+
+function formatDateTime(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm");
+  }
+  return String(value ?? "");
 }
 
 function json(data) {

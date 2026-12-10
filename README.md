@@ -418,6 +418,7 @@ termux/
 │   └── README.md            Guía de montaje paso a paso
 ├── google-apps-script-resguardos/ Script separado de reportes de resguardo
 │   ├── Code.gs              Webhook de Resguardos (una fila por punto)
+│   ├── Index.html           Web app de reportes de resguardo
 │   └── README.md            Guía de montaje paso a paso
 ├── install.sh               Instalación en Termux
 ├── start.sh                 Arranque manual
