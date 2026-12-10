@@ -258,21 +258,68 @@
       }
       .modal-title { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
       .modal-body { padding: 16px; display: grid; gap: 12px; }
-      .lightbox { align-items: center; }
-      .lightbox-card {
-        display: grid;
-        gap: 10px;
-        justify-items: end;
-        max-width: min(1100px, 96vw);
+      .lightbox {
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        overflow: hidden;
       }
-      .lightbox-card img {
-        justify-self: center;
-        max-width: 100%;
-        max-height: 80vh;
+      .lightbox img {
+        max-width: calc(100vw - 144px);
+        max-height: calc(100vh - 124px);
+        width: auto;
+        height: auto;
         object-fit: contain;
         border-radius: 8px;
         border: 1px solid var(--border-strong);
         background: #000;
+        box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+      }
+      .lightbox-bar {
+        position: fixed;
+        top: 12px;
+        left: 14px;
+        right: 14px;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .lightbox-count {
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+      }
+      .lightbox-nav {
+        position: fixed;
+        top: 50%;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 78px;
+        padding: 0;
+        transform: translateY(-50%);
+        border: 1px solid var(--border-strong);
+        border-radius: 9px;
+        background: rgba(11, 18, 23, 0.82);
+        color: var(--text);
+        font: inherit;
+        font-size: 30px;
+        line-height: 1;
+        cursor: pointer;
+        backdrop-filter: blur(4px);
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .lightbox-nav:hover { border-color: var(--accent); color: var(--accent); }
+      .lightbox-nav.prev { left: 12px; }
+      .lightbox-nav.next { right: 12px; }
+      .lightbox-nav[hidden] { display: none; }
+      @media (max-width: 640px) {
+        .lightbox img { max-width: calc(100vw - 112px); max-height: calc(100vh - 112px); }
+        .lightbox-nav { width: 42px; height: 64px; font-size: 24px; }
       }
       .empty, .error { padding: 28px; text-align: center; color: var(--muted); font-size: 14px; }
       .error { color: var(--danger); }
@@ -333,10 +380,16 @@
     </div>
 
     <div id="lightbox" class="modal lightbox" hidden>
-      <div class="lightbox-card">
-        <button id="lightboxClose" class="btn" type="button">Cerrar</button>
-        <img id="lightboxImg" alt="Vista previa" referrerpolicy="no-referrer" />
+      <div class="lightbox-bar">
+        <span class="lightbox-count" id="lightboxCount"></span>
+        <div class="row">
+          <a id="lightboxDownload" class="btn" href="#" target="_blank" rel="noopener">Descargar</a>
+          <button id="lightboxClose" class="btn" type="button">Cerrar</button>
+        </div>
       </div>
+      <button id="lightboxPrev" class="lightbox-nav prev" type="button" aria-label="Foto anterior">‹</button>
+      <img id="lightboxImg" alt="Vista previa" referrerpolicy="no-referrer" />
+      <button id="lightboxNext" class="lightbox-nav next" type="button" aria-label="Foto siguiente">›</button>
     </div>
 
     <script>
@@ -361,6 +414,10 @@
       const lightbox = document.getElementById("lightbox");
       const lightboxImg = document.getElementById("lightboxImg");
       const lightboxClose = document.getElementById("lightboxClose");
+      const lightboxPrev = document.getElementById("lightboxPrev");
+      const lightboxNext = document.getElementById("lightboxNext");
+      const lightboxCount = document.getElementById("lightboxCount");
+      const lightboxDownload = document.getElementById("lightboxDownload");
 
       function escapeHtml(value) {
         return String(value ?? "")
@@ -695,14 +752,49 @@
         modal.hidden = true;
       }
 
-      function openLightbox(src) {
-        lightboxImg.src = src;
+      let lightboxItems = [];
+      let lightboxIndex = 0;
+
+      function renderLightbox() {
+        const item = lightboxItems[lightboxIndex];
+        if (!item) return;
+        const preview = item.preview || item.full;
+        lightboxImg.src = preview;
+        lightboxDownload.href = item.full || preview;
+        lightboxCount.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
+        const single = lightboxItems.length <= 1;
+        lightboxPrev.hidden = single;
+        lightboxNext.hidden = single;
+
+        // La miniatura aparece al instante; la foto original la reemplaza al cargar.
+        if (item.full && item.full !== preview) {
+          const loader = new Image();
+          loader.onload = () => {
+            if (lightboxItems[lightboxIndex] === item) lightboxImg.src = item.full;
+          };
+          loader.src = item.full;
+        }
+      }
+
+      function openLightbox(items, index) {
+        if (!items.length) return;
+        lightboxItems = items;
+        lightboxIndex = Math.max(0, Math.min(index, items.length - 1));
+        renderLightbox();
         lightbox.hidden = false;
+      }
+
+      function stepLightbox(delta) {
+        if (lightboxItems.length < 2) return;
+        lightboxIndex = (lightboxIndex + delta + lightboxItems.length) % lightboxItems.length;
+        renderLightbox();
       }
 
       function closeLightbox() {
         lightbox.hidden = true;
         lightboxImg.removeAttribute("src");
+        lightboxItems = [];
+        lightboxIndex = 0;
       }
 
       content.addEventListener("click", (event) => {
@@ -710,10 +802,11 @@
         if (thumb) {
           const row = lastVisible[Number(thumb.dataset.row)];
           if (!row) return;
-          const index = Number(thumb.dataset.img);
-          const src =
-            (row.previews && row.previews[index]) || (row.fotos && row.fotos[index]) || "";
-          if (src) openLightbox(src);
+          const items = (row.fotos || []).map((url, index) => ({
+            full: url,
+            preview: (row.previews && row.previews[index]) || url,
+          }));
+          openLightbox(items, Number(thumb.dataset.img));
           return;
         }
 
@@ -728,13 +821,20 @@
         if (event.target === modal) closeModal();
       });
       lightboxClose.addEventListener("click", closeLightbox);
+      lightboxPrev.addEventListener("click", () => stepLightbox(-1));
+      lightboxNext.addEventListener("click", () => stepLightbox(1));
       lightbox.addEventListener("click", (event) => {
         if (event.target === lightbox) closeLightbox();
       });
       document.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        if (!lightbox.hidden) closeLightbox();
-        else if (!modal.hidden) closeModal();
+        if (event.key === "Escape") {
+          if (!lightbox.hidden) closeLightbox();
+          else if (!modal.hidden) closeModal();
+          return;
+        }
+        if (lightbox.hidden) return;
+        if (event.key === "ArrowLeft") stepLightbox(-1);
+        if (event.key === "ArrowRight") stepLightbox(1);
       });
 
       search.addEventListener("input", render);
