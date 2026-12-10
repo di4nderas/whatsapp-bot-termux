@@ -236,11 +236,13 @@
           return;
         }
         const headers = (info.headers || []).filter(Boolean).join(", ");
+        const sample = (info.sample || []).filter(Boolean).join(" | ");
         diagnostics.textContent =
           `Hoja «${info.spreadsheet || "?"}» · pestaña «${info.sheet || "?"}» · ` +
-          `${info.lastRow} fila(s) · encabezado ${
+          `${info.lastRow} fila(s), ${info.dataRows ?? "?"} dato(s) · encabezado ${
             info.headerRow ? `en fila ${info.headerRow}` : "no detectado"
-          }${headers ? ` [${headers}…]` : ""} · visor ${info.build || "?"}`;
+          }${headers ? ` [${headers}…]` : ""}${sample ? ` · 1ª fila: ${sample}` : ""}` +
+          ` · visor ${info.build || "?"}`;
       }
 
       function render() {
@@ -263,6 +265,10 @@
               `Hoja: <b>${escapeHtml(info.spreadsheet || "?")}</b><br />` +
               `Pestaña: <b>${escapeHtml(info.sheet || "?")}</b><br />` +
               `Filas totales: <b>${escapeHtml(info.lastRow)}</b><br />` +
+              `Filas de datos: <b>${escapeHtml(info.dataRows ?? "?")}</b><br />` +
+              `Primera fila: <b>${escapeHtml(
+                (info.sample || []).filter(Boolean).join(" | ") || "—",
+              )}</b><br />` +
               `Encabezado: <b>${
                 info.headerRow ? `fila ${escapeHtml(info.headerRow)}` : "no detectado"
               }</b><br />` +

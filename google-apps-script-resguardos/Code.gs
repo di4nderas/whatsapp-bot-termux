@@ -12,7 +12,7 @@
 const SECRET = ""; // Pega aquí la clave secreta configurada en Resguardos.
 const SHEET_ID = ""; // Opcional: fija el ID de la hoja aquí si no quieres depender del bot.
 const SHEET_NAME_DEFAULT = "Resguardos";
-const BUILD = "2026-12-10"; // Se muestra en el visor para confirmar la versión desplegada.
+const BUILD = "2026-12-10b"; // Se muestra en el visor para confirmar la versión desplegada.
 
 const HEADERS = [
   "Reporte",
@@ -136,39 +136,49 @@ function getRows() {
   const index = located.index;
   const reportColumn = columnIndex(index, "Reporte");
 
-  const rows = values
+  const dataRows = values
     .slice(located.rowNumber)
     .filter((row) =>
       reportColumn === undefined
         ? row.some((value) => isFilled(value))
         : isFilled(row[reportColumn]),
-    )
-    .map((row) => ({
-      reporte: cell(row, index, "Reporte"),
-      servicio: cell(row, index, "Servicio"),
-      secuencia: cell(row, index, "Secuencia"),
-      fase: cell(row, index, "Fase"),
-      estado: cell(row, index, "Estado"),
-      fecha: cell(row, index, "Fecha"),
-      hora: cell(row, index, "Hora"),
-      grupo: cell(row, index, "Grupo"),
-      remitente: cell(row, index, "Remitente"),
-      cuenta: cell(row, index, "Cuenta"),
-      placa: cell(row, index, "Placa"),
-      cabinero: cell(row, index, "Cabinero"),
-      libre: cell(row, index, "Libre"),
-      copiloto: cell(row, index, "Copiloto"),
-      origen: cell(row, index, "Origen"),
-      destino: cell(row, index, "Destino"),
-      tipo: cell(row, index, "Tipo"),
-      totalPuntos: cell(row, index, "Total puntos"),
-      texto: cell(row, index, "Texto completo"),
-      cantidad: Number(cell(row, index, "Cantidad")) || 0,
-      fotos: parseUrls(cell(row, index, "Fotos")),
-      previews: parseUrls(cell(row, index, "Vista previa")),
-      ia: cell(row, index, "IA"),
-      actualizado: formatDateTime(cell(row, index, "Última actualización")),
-    }))
+    );
+
+  diagnostics.dataRows = dataRows.length;
+  diagnostics.sample = dataRows.length
+    ? dataRows[0].slice(0, 3).map((value) => safeText(value))
+    : [];
+
+  const rows = dataRows
+    .map((row) => {
+      const text = (header) => safeText(cell(row, index, header));
+      return {
+        reporte: text("Reporte"),
+        servicio: text("Servicio"),
+        secuencia: text("Secuencia"),
+        fase: text("Fase"),
+        estado: text("Estado"),
+        fecha: formatDateCell(cell(row, index, "Fecha")),
+        hora: formatTimeCell(cell(row, index, "Hora")),
+        grupo: text("Grupo"),
+        remitente: text("Remitente"),
+        cuenta: text("Cuenta"),
+        placa: text("Placa"),
+        cabinero: text("Cabinero"),
+        libre: text("Libre"),
+        copiloto: text("Copiloto"),
+        origen: text("Origen"),
+        destino: text("Destino"),
+        tipo: text("Tipo"),
+        totalPuntos: text("Total puntos"),
+        texto: text("Texto completo"),
+        cantidad: Number(cell(row, index, "Cantidad")) || 0,
+        fotos: parseUrls(text("Fotos")),
+        previews: parseUrls(text("Vista previa")),
+        ia: text("IA"),
+        actualizado: formatDateTime(cell(row, index, "Última actualización")),
+      };
+    })
     .reverse();
 
   return { rows, diagnostics, sheetUrl: spreadsheet.getUrl(), sheetName: sheet.getName() };
@@ -381,6 +391,32 @@ function isFilled(value) {
   return String(value ?? "").trim() !== "";
 }
 
+/**
+ * Convierte cualquier valor de celda a texto seguro para google.script.run.
+ * Google Sheets convierte "10/12/2026" en una fecha real; si se devuelve tal
+ * cual, el visor puede quedarse sin datos. Aquí todo sale como texto.
+ */
+function safeText(value) {
+  if (value === null || value === undefined) return "";
+  if (value instanceof Date) return formatDateTime(value);
+  if (typeof value === "object") return String(value);
+  return String(value);
+}
+
+function formatDateCell(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), "dd/MM/yyyy");
+  }
+  return safeText(value);
+}
+
+function formatTimeCell(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), "HH:mm");
+  }
+  return safeText(value);
+}
+
 function parseUrls(value) {
   if (!value) return [];
   return String(value)
@@ -393,7 +429,7 @@ function formatDateTime(value) {
   if (value instanceof Date) {
     return Utilities.formatDate(value, Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm");
   }
-  return String(value ?? "");
+  return value === null || value === undefined ? "" : String(value);
 }
 
 function json(data) {
