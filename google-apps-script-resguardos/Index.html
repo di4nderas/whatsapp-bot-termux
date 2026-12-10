@@ -134,6 +134,7 @@
       <div>
         <h1>Resguardos de WhatsApp</h1>
         <div class="muted" id="summary">Cargando…</div>
+        <div class="muted" id="diagnostics"></div>
       </div>
       <div class="row">
         <a id="sheetLink" class="btn" href="#" target="_blank" rel="noopener" hidden>Abrir hoja</a>
@@ -152,9 +153,11 @@
     <script>
       let rows = [];
       let sheetName = "";
+      let info = null;
 
       const content = document.getElementById("content");
       const summary = document.getElementById("summary");
+      const diagnostics = document.getElementById("diagnostics");
       const count = document.getElementById("count");
       const search = document.getElementById("search");
       const sheetLink = document.getElementById("sheetLink");
@@ -178,16 +181,20 @@
           .withSuccessHandler((data) => {
             rows = (data && data.rows) || [];
             sheetName = (data && data.sheetName) || "";
+            info = (data && data.diagnostics) || null;
             const sheetUrl = (data && data.sheetUrl) || "";
             if (sheetUrl) {
               sheetLink.href = sheetUrl;
               sheetLink.hidden = false;
             }
             refresh.disabled = false;
+            renderDiagnostics();
             render();
           })
           .withFailureHandler((error) => {
             refresh.disabled = false;
+            info = null;
+            diagnostics.textContent = "";
             content.className = "error";
             content.textContent = error && error.message ? error.message : "Error al cargar la hoja";
             summary.textContent = "Sin datos";
@@ -223,6 +230,19 @@
           .includes(term);
       }
 
+      function renderDiagnostics() {
+        if (!info) {
+          diagnostics.textContent = "";
+          return;
+        }
+        const headers = (info.headers || []).filter(Boolean).join(", ");
+        diagnostics.textContent =
+          `Hoja «${info.spreadsheet || "?"}» · pestaña «${info.sheet || "?"}» · ` +
+          `${info.lastRow} fila(s) · encabezado ${
+            info.headerRow ? `en fila ${info.headerRow}` : "no detectado"
+          }${headers ? ` [${headers}…]` : ""} · visor ${info.build || "?"}`;
+      }
+
       function render() {
         const term = search.value.trim().toLowerCase();
         const visible = rows.filter((row) => rowMatches(row, term));
@@ -235,9 +255,21 @@
 
         if (!visible.length) {
           content.className = "empty";
-          content.textContent = rows.length
-            ? "No hay reportes que coincidan con la búsqueda."
-            : "Todavía no hay reportes. Envía un reporte al grupo de resguardos configurado.";
+          if (rows.length) {
+            content.textContent = "No hay reportes que coincidan con la búsqueda.";
+          } else if (info) {
+            content.innerHTML =
+              "No se encontraron filas en la hoja que lee este visor.<br /><br />" +
+              `Hoja: <b>${escapeHtml(info.spreadsheet || "?")}</b><br />` +
+              `Pestaña: <b>${escapeHtml(info.sheet || "?")}</b><br />` +
+              `Filas totales: <b>${escapeHtml(info.lastRow)}</b><br />` +
+              `Encabezado: <b>${
+                info.headerRow ? `fila ${escapeHtml(info.headerRow)}` : "no detectado"
+              }</b><br />` +
+              `Versión del visor: <b>${escapeHtml(info.build || "?")}</b>`;
+          } else {
+            content.textContent = "Todavía no hay reportes. Envía un reporte al grupo de resguardos configurado.";
+          }
           return;
         }
 

@@ -65,6 +65,23 @@ Para no tocar el webhook de Fotos:
 
 Si luego cambias `Code.gs`, crea una **nueva versión** de la implementación.
 
+### Si la web app muestra 0 reportes pero la hoja sí tiene datos
+
+El visor muestra una línea de diagnóstico debajo del título:
+
+```text
+Hoja «Libro» · pestaña «Resguardos» · 57 fila(s) · encabezado en fila 1 […] · visor 2026-12-10
+```
+
+- **Esa línea no aparece** → la web app sigue ejecutando una versión vieja.
+  Crea una **nueva versión** de la implementación y vuelve a abrir el `/exec`.
+- **Muestra otra hoja o «pestaña X» distinta** → la URL `/exec` pertenece a otro
+  proyecto/hoja. Usa la URL del proyecto de Resguardos y pulsa **Probar webhook**
+  en el bot para guardar el ID correcto.
+- **Muestra la hoja y pestaña correctas pero 0 filas** → el encabezado no se
+  reconoce en las primeras 20 filas; revisa que existan las columnas `Reporte` y
+  `Texto completo`.
+
 ## Paso 3 — Configurar la pestaña Resguardos del bot
 
 1. Activa **Resguardos**.

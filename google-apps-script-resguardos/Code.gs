@@ -10,7 +10,9 @@
  */
 
 const SECRET = ""; // Pega aquí la clave secreta configurada en Resguardos.
+const SHEET_ID = ""; // Opcional: fija el ID de la hoja aquí si no quieres depender del bot.
 const SHEET_NAME_DEFAULT = "Resguardos";
+const BUILD = "2026-12-10"; // Se muestra en el visor para confirmar la versión desplegada.
 
 const HEADERS = [
   "Reporte",
@@ -48,26 +50,28 @@ function doPost(e) {
     }
 
     const stored = PropertiesService.getScriptProperties();
-    const sheetId = body.sheetId || stored.getProperty("SHEET_ID");
+    const sheetId = body.sheetId || stored.getProperty("SHEET_ID") || SHEET_ID;
     const sheetName = body.sheetName || stored.getProperty("SHEET_NAME") || SHEET_NAME_DEFAULT;
 
     if (!sheetId) {
       return json({ ok: false, error: "Falta el ID de la hoja de Google" });
     }
 
-    if (body.sheetId) {
+    if (body.sheetId || body.sheetName) {
       stored.setProperties({ SHEET_ID: sheetId, SHEET_NAME: sheetName }, false);
     }
 
-    const sheet = getSheet(sheetId, sheetName);
+    const spreadsheet = SpreadsheetApp.openById(sheetId);
+    const sheet = resolveForWrite(spreadsheet, sheetName);
     ensureHeaders(sheet);
 
     if (body.test) {
       return json({
         ok: true,
+        build: BUILD,
         message: "Webhook de Resguardos conectado",
         sheet: sheet.getName(),
-        rows: Math.max(0, sheet.getLastRow() - 1),
+        rows: Math.max(0, sheet.getLastRow() - firstDataRow(sheet) + 1),
       });
     }
 
@@ -76,7 +80,7 @@ function doPost(e) {
     }
 
     upsertRow(sheet, body);
-    return json({ ok: true, reportId: body.reportId, count: (body.items || []).length });
+    return json({ ok: true, build: BUILD, reportId: body.reportId, count: (body.items || []).length });
   } catch (error) {
     return json({ ok: false, error: error.message });
   }
@@ -92,34 +96,53 @@ function doGet() {
 /**
  * Devuelve las filas para la web app (Index.html). La llama Index.html con
  * google.script.run. Es solo lectura: la escritura sigue en doPost.
+ *
+ * Incluye `diagnostics` para que el visor pueda mostrar qué hoja, qué pestaña
+ * y qué fila de encabezado está leyendo. Si no aparecen datos, esa línea dice
+ * exactamente dónde está mirando.
  */
 function getRows() {
   const stored = PropertiesService.getScriptProperties();
-  const sheetId = stored.getProperty("SHEET_ID");
+  const sheetId = stored.getProperty("SHEET_ID") || SHEET_ID;
   const sheetName = stored.getProperty("SHEET_NAME") || SHEET_NAME_DEFAULT;
 
   if (!sheetId) {
     throw new Error(
-      "Todavía no hay una hoja configurada. Envía una prueba desde la pestaña Resguardos del bot.",
+      "Todavía no hay una hoja configurada. Pulsa «Probar webhook» en la pestaña Resguardos del bot.",
     );
   }
 
-  const sheet = findReportSheet(sheetId, sheetName);
+  const spreadsheet = SpreadsheetApp.openById(sheetId);
+  const sheet = findReportSheet(spreadsheet, sheetName);
   ensureHeaders(sheet);
 
   const values = sheet.getDataRange().getValues();
-  if (values.length < 2) {
-    return { rows: [], sheetUrl: sheet.getParent().getUrl(), sheetName: sheet.getName() };
+  const located = locateHeader(values);
+
+  const diagnostics = {
+    build: BUILD,
+    spreadsheet: spreadsheet.getName(),
+    sheet: sheet.getName(),
+    lastRow: sheet.getLastRow(),
+    lastColumn: sheet.getLastColumn(),
+    headerRow: located ? located.rowNumber : 0,
+    headers: located ? located.headers.filter(Boolean).slice(0, 8) : [],
+  };
+
+  if (!located) {
+    return { rows: [], diagnostics, sheetUrl: spreadsheet.getUrl(), sheetName: sheet.getName() };
   }
 
-  const headers = values.shift().map((value) => String(value));
-  const index = {};
-  headers.forEach((header, position) => {
-    index[header] = position;
-  });
+  const index = located.index;
+  const reportColumn = columnIndex(index, "Reporte");
 
   const rows = values
-    .filter((row) => row[index["Reporte"]])
+    .slice(located.rowNumber)
+    .filter((row) =>
+      reportColumn === undefined
+        ? row.some((value) => isFilled(value))
+        : isFilled(row[reportColumn]),
+    )
     .map((row) => ({
       reporte: cell(row, index, "Reporte"),
       servicio: cell(row, index, "Servicio"),
@@ -148,30 +171,28 @@ function getRows() {
     }))
     .reverse();
 
-  return { rows, sheetUrl: sheet.getParent().getUrl(), sheetName: sheet.getName() };
+  return { rows, diagnostics, sheetUrl: spreadsheet.getUrl(), sheetName: sheet.getName() };
 }
 
 function upsertRow(sheet, body) {
   ensureHeaders(sheet);
 
-  const headers = sheet
-    .getRange(1, 1, 1, Math.max(1, sheet.getLastColumn()))
-    .getValues()[0]
-    .map((value) => String(value));
-  const index = {};
-  headers.forEach((header, position) => {
-    index[header] = position;
-  });
-
-  const reportColumn = (index["Reporte"] || 0) + 1;
+  const snapshot = sheet.getDataRange().getValues();
+  const located = locateHeader(snapshot);
+  const headerRow = located ? located.rowNumber : 1;
+  const index = located ? located.index : buildIndex(HEADERS);
+  const sheetHeaders = located ? located.headers : HEADERS.slice();
+  const reportColumn = columnIndex(index, "Reporte");
   const lastRow = sheet.getLastRow();
   let targetRow = 0;
 
-  if (lastRow >= 2) {
-    const reports = sheet.getRange(2, reportColumn, lastRow - 1, 1).getValues();
+  if (reportColumn !== undefined && lastRow > headerRow) {
+    const reports = sheet
+      .getRange(headerRow + 1, reportColumn + 1, lastRow - headerRow, 1)
+      .getValues();
     for (let i = reports.length - 1; i >= 0; i -= 1) {
       if (String(reports[i][0]) === String(body.reportId)) {
-        targetRow = i + 2;
+        targetRow = i + headerRow + 1;
         break;
       }
     }
@@ -188,7 +209,7 @@ function upsertRow(sheet, body) {
       ? ` (${body.ai.confidence})`
       : "";
 
-  const values = {
+  const record = {
     Reporte: body.reportId,
     Servicio: body.serviceId || "",
     Secuencia: body.sequence || "",
@@ -206,7 +227,8 @@ function upsertRow(sheet, body) {
     Origen: fields.origen || "",
     Destino: fields.destino || "",
     Tipo: fields.tipo || "",
-    "Total puntos": fields.totalPuntos === null || fields.totalPuntos === undefined ? "" : fields.totalPuntos,
+    "Total puntos":
+      fields.totalPuntos === null || fields.totalPuntos === undefined ? "" : fields.totalPuntos,
     "Texto completo": body.text || "",
     Cantidad: urls.length,
     Fotos: urls.join("\n"),
@@ -215,26 +237,30 @@ function upsertRow(sheet, body) {
     "Última actualización": new Date(),
   };
 
-  const row = HEADERS.map((header) => values[header] ?? "");
+  const row = sheetHeaders.map((header) => {
+    const key = resolveKey(record, header);
+    return key === undefined ? "" : record[key];
+  });
+
   if (targetRow) {
-    sheet.getRange(targetRow, 1, 1, HEADERS.length).setValues([row]);
+    sheet.getRange(targetRow, 1, 1, Math.max(1, row.length)).setValues([row]);
   } else {
     sheet.appendRow(row);
   }
 }
 
-function getSheet(sheetId, sheetName) {
-  const spreadsheet = SpreadsheetApp.openById(sheetId);
-  return spreadsheet.getSheetByName(sheetName) || spreadsheet.insertSheet(sheetName);
+/** Fila donde empiezan los datos (encabezado + 1). */
+function firstDataRow(sheet) {
+  const values = sheet.getDataRange().getValues();
+  const located = locateHeader(values);
+  return located ? located.rowNumber + 1 : 2;
 }
 
 /**
- * Localiza la pestaña correcta para el visor. Si el nombre guardado no
- * coincide (por ejemplo, quedó otra pestaña en propiedades), busca por los
- * encabezados propios de Resguardos.
+ * Busca la pestaña correcta dentro del libro: primero el nombre esperado, luego
+ * cualquier pestaña cuyos encabezados sean de Resguardos.
  */
-function findReportSheet(sheetId, preferredName) {
-  const spreadsheet = SpreadsheetApp.openById(sheetId);
+function findReportSheet(spreadsheet, preferredName) {
   const preferred = preferredName ? spreadsheet.getSheetByName(preferredName) : null;
   if (preferred && hasReportHeaders(preferred)) return preferred;
 
@@ -246,14 +272,24 @@ function findReportSheet(sheetId, preferredName) {
   return preferred || spreadsheet.getSheetByName(SHEET_NAME_DEFAULT) || sheets[0];
 }
 
+/** Para escritura: usa la pestaña por nombre o reutiliza una de Resguardos ya existente. */
+function resolveForWrite(spreadsheet, sheetName) {
+  const exact = spreadsheet.getSheetByName(sheetName);
+  if (exact) return exact;
+
+  for (const candidate of spreadsheet.getSheets()) {
+    if (hasReportHeaders(candidate)) return candidate;
+  }
+
+  return spreadsheet.insertSheet(sheetName);
+}
+
 function hasReportHeaders(sheet) {
   if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) return false;
-  const count = Math.min(HEADERS.length, sheet.getLastColumn());
-  const headers = sheet
-    .getRange(1, 1, 1, count)
-    .getValues()[0]
-    .map((value) => String(value));
-  return headers.includes("Reporte") && headers.includes("Texto completo");
+  const values = sheet
+    .getRange(1, 1, Math.min(sheet.getLastRow(), 20), sheet.getLastColumn())
+    .getValues();
+  return Boolean(locateHeader(values));
 }
 
 function ensureHeaders(sheet) {
@@ -266,15 +302,83 @@ function ensureHeaders(sheet) {
     return;
   }
 
-  const current = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];
-  if (current.join("|") !== HEADERS.join("|") && sheet.getLastRow() === 1) {
+  const values = sheet
+    .getRange(1, 1, Math.min(sheet.getLastRow(), 20), Math.max(1, sheet.getLastColumn()))
+    .getValues();
+  if (locateHeader(values)) return;
+
+  if (sheet.getLastRow() === 1) {
     sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
   }
 }
 
+/** Detecta la fila de encabezados aunque no esté en la fila 1. */
+function locateHeader(values) {
+  const limit = Math.min(values.length, 20);
+  for (let i = 0; i < limit; i += 1) {
+    const index = buildIndex(values[i]);
+    if (index["Reporte"] !== undefined || index["Texto completo"] !== undefined) {
+      return {
+        rowNumber: i + 1,
+        index,
+        headers: values[i].map((value) => normalizeHeader(value)),
+      };
+    }
+  }
+  return null;
+}
+
+function buildIndex(row) {
+  const index = {};
+  (row || []).forEach((value, position) => {
+    const key = normalizeHeader(value);
+    if (key && index[key] === undefined) index[key] = position;
+  });
+  return index;
+}
+
+function normalizeHeader(value) {
+  return String(value ?? "")
+    .replace(/^\uFEFF/, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Compara encabezados sin importar mayúsculas, tildes ni espacios repetidos. */
+function foldHeader(value) {
+  return normalizeHeader(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function columnIndex(index, header) {
+  if (!index) return undefined;
+  if (index[header] !== undefined) return index[header];
+  const target = foldHeader(header);
+  for (const key of Object.keys(index)) {
+    if (foldHeader(key) === target) return index[key];
+  }
+  return undefined;
+}
+
+function resolveKey(source, header) {
+  if (Object.prototype.hasOwnProperty.call(source, header)) return header;
+  const target = foldHeader(header);
+  for (const key of Object.keys(source)) {
+    if (foldHeader(key) === target) return key;
+  }
+  return undefined;
+}
+
 function cell(row, index, header) {
-  const position = index[header];
+  const position = columnIndex(index, header);
   return position === undefined ? "" : row[position];
+}
+
+function isFilled(value) {
+  return String(value ?? "").trim() !== "";
 }
 
 function parseUrls(value) {
