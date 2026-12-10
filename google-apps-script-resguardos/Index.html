@@ -224,6 +224,7 @@
           row.estado,
           row.fase,
           row.texto,
+          (row.hitos || []).map((h) => `${h.fase} ${h.destino}`).join(" "),
         ]
           .join(" ")
           .toLowerCase()
@@ -239,7 +240,9 @@
         const sample = (info.sample || []).filter(Boolean).join(" | ");
         diagnostics.textContent =
           `Hoja «${info.spreadsheet || "?"}» · pestaña «${info.sheet || "?"}» · ` +
-          `${info.lastRow} fila(s), ${info.dataRows ?? "?"} dato(s) · encabezado ${
+          `${info.lastRow} fila(s), ${info.dataRows ?? "?"} dato(s)${
+            info.services !== undefined ? ` → ${info.services} servicio(s)` : ""
+          } · encabezado ${
             info.headerRow ? `en fila ${info.headerRow}` : "no detectado"
           }${headers ? ` [${headers}…]` : ""}${sample ? ` · 1ª fila: ${sample}` : ""}` +
           ` · visor ${info.build || "?"}`;
@@ -250,7 +253,8 @@
         const visible = rows.filter((row) => rowMatches(row, term));
 
         const totalPhotos = rows.reduce((sum, row) => sum + (row.cantidad || 0), 0);
-        summary.textContent = `${rows.length} punto(s) reportado(s) · ${totalPhotos} foto(s)${
+        const totalPoints = rows.reduce((sum, row) => sum + (row.puntos || 1), 0);
+        summary.textContent = `${rows.length} servicio(s) · ${totalPoints} punto(s) · ${totalPhotos} foto(s)${
           sheetName ? ` · pestaña ${sheetName}` : ""
         }`;
         count.textContent = visible.length === rows.length ? "" : `${visible.length} de ${rows.length}`;
@@ -283,8 +287,11 @@
           .map((row) => {
             const fotos = row.fotos || [];
             const previews = row.previews || [];
+            const maxThumbs = 8;
+            const extra = fotos.length > maxThumbs ? fotos.length - maxThumbs : 0;
             const thumbs = fotos.length
               ? `<div class="thumbs">${fotos
+                  .slice(0, maxThumbs)
                   .map((url, index) => {
                     const preview = previews[index] || url;
                     return `<a class="thumb" href="${escapeHtml(
@@ -297,7 +304,7 @@
                       <span class="fallback">Abrir foto</span>
                     </a>`;
                   })
-                  .join("")}</div>`
+                  .join("")}${extra ? `<span class="muted">+${extra} más</span>` : ""}</div>`
               : '<span class="muted">—</span>';
 
             const texto = row.texto
@@ -308,9 +315,23 @@
               .filter(Boolean)
               .join("<br>");
 
+            const hitos = row.hitos || [];
+            const paradas =
+              row.puntos > 1
+                ? hitos
+                    .map((h, i) => {
+                      const where = h.destino || h.fase || "";
+                      return where ? `${i + 1}· ${escapeHtml(where)}` : "";
+                    })
+                    .filter(Boolean)
+                    .join("<br>")
+                : "";
+
             return `<tr>
-              <td>${escapeHtml(row.fecha)}<br /><span class="muted">${escapeHtml(row.hora)}</span></td>
-              <td><span class="phase">${escapeHtml(row.fase || "")}</span><br /><span class="muted">${escapeHtml(row.estado || "")}</span></td>
+              <td>${escapeHtml(row.fecha || "—")}<br /><span class="muted">${escapeHtml(row.hora)}</span></td>
+              <td><span class="phase">${escapeHtml(row.fase || "")}</span><br /><span class="muted">${escapeHtml(row.estado || "")}</span>${
+                paradas ? `<div class="muted" style="margin-top:6px">${paradas}</div>` : ""
+              }</td>
               <td>${escapeHtml(row.remitente)}<br /><span class="muted">${escapeHtml(row.grupo)}</span></td>
               <td><span class="plate">${escapeHtml(row.placa || "—")}</span><br /><span class="muted">${escapeHtml(row.cuenta || "")}</span></td>
               <td>${escapeHtml(row.origen || "—")}<br />→ ${escapeHtml(row.destino || "—")}</td>

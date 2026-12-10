@@ -12,7 +12,7 @@
 const SECRET = ""; // Pega aquí la clave secreta configurada en Resguardos.
 const SHEET_ID = ""; // Opcional: fija el ID de la hoja aquí si no quieres depender del bot.
 const SHEET_NAME_DEFAULT = "Resguardos";
-const BUILD = "2026-12-10b"; // Se muestra en el visor para confirmar la versión desplegada.
+const BUILD = "2026-12-10c"; // Se muestra en el visor para confirmar la versión desplegada.
 
 const HEADERS = [
   "Reporte",
@@ -149,39 +149,227 @@ function getRows() {
     ? dataRows[0].slice(0, 3).map((value) => safeText(value))
     : [];
 
-  const rows = dataRows
-    .map((row) => {
-      const text = (header) => safeText(cell(row, index, header));
-      return {
-        reporte: text("Reporte"),
-        servicio: text("Servicio"),
-        secuencia: text("Secuencia"),
-        fase: text("Fase"),
-        estado: text("Estado"),
-        fecha: formatDateCell(cell(row, index, "Fecha")),
-        hora: formatTimeCell(cell(row, index, "Hora")),
-        grupo: text("Grupo"),
-        remitente: text("Remitente"),
-        cuenta: text("Cuenta"),
-        placa: text("Placa"),
-        cabinero: text("Cabinero"),
-        libre: text("Libre"),
-        copiloto: text("Copiloto"),
-        origen: text("Origen"),
-        destino: text("Destino"),
-        tipo: text("Tipo"),
-        totalPuntos: text("Total puntos"),
-        texto: text("Texto completo"),
-        cantidad: Number(cell(row, index, "Cantidad")) || 0,
-        fotos: parseUrls(text("Fotos")),
-        previews: parseUrls(text("Vista previa")),
-        ia: text("IA"),
-        actualizado: formatDateTime(cell(row, index, "Última actualización")),
-      };
-    })
-    .reverse();
+  const records = dataRows.map((row) => {
+    const text = (header) => safeText(cell(row, index, header));
+    return {
+      reporte: text("Reporte"),
+      servicio: text("Servicio"),
+      secuencia: text("Secuencia"),
+      fase: text("Fase"),
+      estado: text("Estado"),
+      fecha: formatDateCell(cell(row, index, "Fecha")),
+      hora: formatTimeCell(cell(row, index, "Hora")),
+      grupo: text("Grupo"),
+      remitente: text("Remitente"),
+      cuenta: text("Cuenta"),
+      placa: text("Placa"),
+      cabinero: text("Cabinero"),
+      libre: text("Libre"),
+      copiloto: text("Copiloto"),
+      origen: text("Origen"),
+      destino: text("Destino"),
+      tipo: text("Tipo"),
+      totalPuntos: text("Total puntos"),
+      texto: text("Texto completo"),
+      cantidad: Number(cell(row, index, "Cantidad")) || 0,
+      fotos: parseUrls(text("Fotos")),
+      previews: parseUrls(text("Vista previa")),
+      ia: text("IA"),
+      actualizado: formatDateTime(cell(row, index, "Última actualización")),
+    };
+  });
+
+  const rows = groupRecords(records).reverse();
+  diagnostics.services = rows.length;
 
   return { rows, diagnostics, sheetUrl: spreadsheet.getUrl(), sheetName: sheet.getName() };
+}
+
+/**
+ * Agrupa los hitos de la hoja en un servicio por fila. La hoja guarda un
+ * renglón por punto (necesario para el upsert de fotos); el visor los une por
+ * placa + remitente + fecha para que cada servicio ocupe un solo renglón.
+ */
+function groupRecords(records) {
+  const placasPorRemitenteDia = new Map();
+
+  for (const record of records) {
+    const placa = normalizeKey(record.placa);
+    if (!placa) continue;
+    const key = `${normalizeKey(record.remitente)}|${dateKey(record)}`;
+    if (!placasPorRemitenteDia.has(key)) placasPorRemitenteDia.set(key, new Set());
+    placasPorRemitenteDia.get(key).add(placa);
+  }
+
+  const groups = new Map();
+
+  for (const record of records) {
+    const placa = normalizeKey(record.placa);
+    const remitente = normalizeKey(record.remitente);
+    const day = dateKey(record);
+    let key;
+
+    if (placa) {
+      key = `placa:${placa}|${remitente}|${day}`;
+    } else if (record.servicio) {
+      // Reporte sin placa: si el remitente tiene una sola placa ese día, se une a ella.
+      const candidatos = placasPorRemitenteDia.get(`${remitente}|${day}`);
+      key =
+        candidatos && candidatos.size === 1
+          ? `placa:${[...candidatos][0]}|${remitente}|${day}`
+          : `servicio:${record.servicio}`;
+    } else {
+      key = `reporte:${record.reporte}`;
+    }
+
+    let group = groups.get(key);
+    if (!group) {
+      group = emptyGroup();
+      groups.set(key, group);
+    }
+    addToGroup(group, record);
+  }
+
+  const result = [...groups.values()];
+  result.forEach(finalizeGroup);
+  return result;
+}
+
+function emptyGroup() {
+  return {
+    reporte: "",
+    servicio: "",
+    grupo: "",
+    remitente: "",
+    cuenta: "",
+    placa: "",
+    cabinero: "",
+    libre: "",
+    copiloto: "",
+    origen: "",
+    destino: "",
+    tipo: "",
+    totalPuntos: "",
+    fecha: "",
+    hora: "",
+    actualizado: "",
+    estado: "",
+    secuencia: "",
+    texto: "",
+    ia: "",
+    cantidad: 0,
+    fotos: [],
+    previews: [],
+    puntos: 0,
+    hitos: [],
+  };
+}
+
+function addToGroup(group, record) {
+  group.hitos.push({
+    fase: record.fase || "",
+    destino: record.destino || "",
+    hora: record.hora || "",
+    secuencia: record.secuencia || "",
+    cantidad: record.cantidad || 0,
+    estado: record.estado || "",
+    reporte: record.reporte || "",
+  });
+
+  if (!group.reporte) group.reporte = record.reporte || "";
+  if (!group.servicio) group.servicio = record.servicio || "";
+  if (!group.grupo) group.grupo = record.grupo || "";
+  if (!group.remitente) group.remitente = record.remitente || "";
+  if (!group.placa) group.placa = record.placa || "";
+  if (!group.cuenta) group.cuenta = record.cuenta || "";
+  if (!group.cabinero) group.cabinero = record.cabinero || "";
+  if (!group.libre) group.libre = record.libre || "";
+  if (!group.copiloto) group.copiloto = record.copiloto || "";
+  if (!group.origen) group.origen = record.origen || "";
+  if (!group.tipo) group.tipo = record.tipo || "";
+  if (!group.totalPuntos) group.totalPuntos = record.totalPuntos || "";
+
+  if (record.destino) group.destino = record.destino;
+  if (record.hora && !group.hora) group.hora = record.hora;
+  if (record.fecha && isSaneDate(record.fecha) && !isSaneDate(group.fecha)) {
+    group.fecha = record.fecha;
+  }
+  if (record.actualizado) group.actualizado = record.actualizado;
+  if (record.estado) {
+    if (statusRank(record.estado) >= statusRank(group.estado)) group.estado = record.estado;
+  }
+  if (record.secuencia !== "" && record.secuencia !== null && record.secuencia !== undefined) {
+    const actual = Number(group.secuencia);
+    const siguiente = Number(record.secuencia);
+    if (Number.isNaN(actual) || (!Number.isNaN(siguiente) && siguiente >= actual)) {
+      group.secuencia = record.secuencia;
+    }
+  }
+  if (record.texto) group.texto = group.texto ? `${group.texto}\n\n${record.texto}` : record.texto;
+  if (record.ia && record.ia !== "No") group.ia = record.ia;
+  group.fotos.push(...(record.fotos || []));
+  group.previews.push(...(record.previews || []));
+  group.cantidad += record.cantidad || 0;
+}
+
+function finalizeGroup(group) {
+  group.hitos.sort((a, b) => {
+    const na = Number(a.secuencia);
+    const nb = Number(b.secuencia);
+    if (Number.isNaN(na) || Number.isNaN(nb)) return 0;
+    return na - nb;
+  });
+
+  const secuencias = group.hitos
+    .map((h) => Number(h.secuencia))
+    .filter((n) => !Number.isNaN(n) && n > 0);
+  const maxSecuencia = secuencias.length ? Math.max(...secuencias) : 0;
+  const fases = new Set(
+    group.hitos.map((h) => normalizeKey(h.fase)).filter(Boolean),
+  );
+
+  group.puntos = Math.max(maxSecuencia, fases.size, 1);
+  group.fase =
+    group.puntos > 1
+      ? `${group.puntos} PUNTOS`
+      : group.hitos[0]?.fase || group.hitos[0]?.destino || "";
+
+  if (!isSaneDate(group.fecha)) {
+    const match = String(group.actualizado || "").match(/\d{2}\/\d{2}\/\d{4}/);
+    group.fecha = match ? match[0] : "";
+  }
+  group.cantidad = group.fotos.length;
+}
+
+const STATUS_RANK = {
+  FINALIZADO: 6,
+  INCOMPLETO: 5,
+  COMPLETO: 4,
+  "EN CURSO": 3,
+  "SIN TEXTO": 2,
+  "SIN FOTOS": 2,
+};
+
+function statusRank(status) {
+  const key = normalizeHeader(status).toUpperCase();
+  return STATUS_RANK[key] || 0;
+}
+
+function normalizeKey(value) {
+  return normalizeHeader(value).toUpperCase();
+}
+
+function dateKey(record) {
+  if (isSaneDate(record.fecha)) return record.fecha;
+  const match = String(record.actualizado || "").match(/\d{2}\/\d{2}\/\d{4}/);
+  return match ? match[0] : "";
+}
+
+function isSaneDate(value) {
+  const match = String(value ?? "").match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!match) return false;
+  const year = Number(match[3]);
+  return year >= 2000 && year <= 2100;
 }
 
 function upsertRow(sheet, body) {
@@ -405,9 +593,12 @@ function safeText(value) {
 
 function formatDateCell(value) {
   if (value instanceof Date) {
+    // Celdas con solo hora llegan como 30/12/1899: no son una fecha válida.
+    if (value.getFullYear() < 2000) return "";
     return Utilities.formatDate(value, Session.getScriptTimeZone(), "dd/MM/yyyy");
   }
-  return safeText(value);
+  const text = safeText(value);
+  return isSaneDate(text) ? text : "";
 }
 
 function formatTimeCell(value) {
