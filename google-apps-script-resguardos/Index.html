@@ -124,14 +124,15 @@
       }
       tr:last-child td { border-bottom: 0; }
       tbody tr:hover { background: rgba(67, 224, 176, 0.035); }
-      .thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .thumbs { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
       .thumb {
         position: relative;
         display: flex;
         align-items: center;
         justify-content: center;
-        width: 84px;
-        height: 84px;
+        flex: 0 0 auto;
+        width: 72px;
+        height: 72px;
         padding: 0;
         border-radius: 7px;
         overflow: hidden;
@@ -149,6 +150,19 @@
       .thumb .fallback { display: none; padding: 6px; }
       .thumb.broken img { display: none; }
       .thumb.broken .fallback { display: block; }
+      .thumb-more {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(3, 6, 8, 0.62);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+      .thumb:hover .thumb-more { background: rgba(3, 6, 8, 0.45); }
       .plate { font-weight: 700; letter-spacing: 0.04em; color: #fff; }
       .phase {
         display: inline-block;
@@ -544,22 +558,27 @@
           .map((row, rowIndex) => {
             const fotos = row.fotos || [];
             const previews = row.previews || [];
-            const maxThumbs = 10;
-            const extra = fotos.length > maxThumbs ? fotos.length - maxThumbs : 0;
+            const maxThumbs = 4;
+            const ocultas = Math.max(0, fotos.length - maxThumbs);
             const thumbs = fotos.length
               ? `<div class="thumbs">${fotos
                   .slice(0, maxThumbs)
                   .map((url, index) => {
                     const preview = previews[index] || url;
+                    const more =
+                      ocultas && index === maxThumbs - 1
+                        ? `<span class="thumb-more">+${ocultas}</span>`
+                        : "";
                     return `<button class="thumb" type="button" data-row="${rowIndex}" data-img="${index}" title="Ver foto">
                       <img src="${escapeHtml(
                         preview,
                       )}" alt="Foto" loading="lazy" referrerpolicy="no-referrer"
                         onerror="this.closest('.thumb').classList.add('broken')" />
+                      ${more}
                       <span class="fallback">Ver foto</span>
                     </button>`;
                   })
-                  .join("")}${extra ? `<span class="muted">+${extra} más</span>` : ""}</div>`
+                  .join("")}</div>`
               : '<span class="muted">—</span>';
 
             const texto = row.texto
