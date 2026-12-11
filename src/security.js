@@ -1,196 +1,19 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const COOKIE_NAME = "wa_bot_pin";
 const PIN_PATTERN = /^\d{4}$/;
-const DEFAULT_IDLE_MINUTES = 30;
-const MIN_IDLE_MINUTES = 1;
-const MAX_IDLE_MINUTES = 1440;
 const MAX_FAILURES = 5;
 const BASE_LOCK_MS = 30_000;
 const MAX_LOCK_MS = 5 * 60_000;
 const LOGIN_DELAY_MS = 300;
+const STEPUP_TTL_MS = 90_000;
 
-function parseCookies(header) {
-  const map = new Map();
-  for (const part of String(header || "").split(";")) {
-    const index = part.indexOf("=");
-    if (index < 0) continue;
-    const name = part.slice(0, index).trim();
-    const value = part.slice(index + 1).trim();
-    if (name) {
-      try {
-        map.set(name, decodeURIComponent(value));
-      } catch {
-        map.set(name, value);
-      }
-    }
-  }
-  return map;
-}
-
-const LOGIN_PAGE = `<!doctype html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b0f14" />
-    <title>PIN · Bot WhatsApp</title>
-    <style>
-      :root { color-scheme: dark; }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        background: #0b0f14;
-        color: #e6edf3;
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      }
-      .card {
-        width: 100%;
-        max-width: 340px;
-        padding: 28px 24px;
-        border: 1px solid #22303c;
-        border-radius: 16px;
-        background: #111821;
-        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
-        text-align: center;
-      }
-      .logo {
-        display: inline-flex;
-        width: 48px;
-        height: 48px;
-        align-items: center;
-        justify-content: center;
-        border-radius: 14px;
-        background: #25d366;
-        color: #06220f;
-        font-weight: 800;
-        margin-bottom: 12px;
-      }
-      h1 { font-size: 18px; margin: 0 0 4px; }
-      p { margin: 0 0 18px; color: #8b9aaa; font-size: 13px; line-height: 1.5; }
-      input {
-        width: 100%;
-        padding: 14px;
-        border-radius: 12px;
-        border: 1px solid #22303c;
-        background: #0b0f14;
-        color: #e6edf3;
-        font-size: 28px;
-        letter-spacing: 12px;
-        text-align: center;
-        font-family: ui-monospace, monospace;
-      }
-      input:focus { outline: none; border-color: #25d366; }
-      button {
-        width: 100%;
-        margin-top: 12px;
-        padding: 13px;
-        border: 0;
-        border-radius: 12px;
-        background: #25d366;
-        color: #06220f;
-        font-weight: 700;
-        font-size: 15px;
-        cursor: pointer;
-      }
-      button:disabled { opacity: 0.6; cursor: default; }
-      .error { min-height: 18px; margin-top: 12px; color: #ff7b72; font-size: 12px; }
-    </style>
-  </head>
-  <body>
-    <form class="card" id="pinForm">
-      <div class="logo">WA</div>
-      <h1>Bot WhatsApp</h1>
-      <p>Introduce el PIN de 4 dígitos para abrir la interfaz.</p>
-      <input
-        id="pin"
-        type="password"
-        inputmode="numeric"
-        pattern="[0-9]*"
-        maxlength="4"
-        autocomplete="off"
-        autofocus
-        aria-label="PIN de 4 dígitos"
-      />
-      <button id="submit" type="submit">Entrar</button>
-      <div class="error" id="message" role="alert"></div>
-    </form>
-    <script>
-      const form = document.getElementById("pinForm");
-      const input = document.getElementById("pin");
-      const message = document.getElementById("message");
-      const submit = document.getElementById("submit");
-      let busy = false;
-
-      function lockFor(seconds) {
-        input.disabled = true;
-        submit.disabled = true;
-        let left = seconds;
-        message.textContent = "Demasiados intentos. Espera " + left + " s";
-        const timer = setInterval(() => {
-          left -= 1;
-          if (left <= 0) {
-            clearInterval(timer);
-            input.disabled = false;
-            submit.disabled = false;
-            message.textContent = "";
-            input.focus();
-            return;
-          }
-          message.textContent = "Demasiados intentos. Espera " + left + " s";
-        }, 1000);
-      }
-
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (busy) return;
-        const pin = input.value.trim();
-        if (!/^\\d{4}$/.test(pin)) {
-          message.textContent = "El PIN debe tener 4 dígitos";
-          return;
-        }
-        busy = true;
-        submit.disabled = true;
-        try {
-          const response = await fetch("/api/auth/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ pin }),
-          });
-          const data = await response.json().catch(() => ({}));
-          if (response.ok) {
-            window.location.replace("/");
-            return;
-          }
-          message.textContent = data.error || "PIN incorrecto";
-          input.value = "";
-          if (data.retryAfterMs > 0) {
-            lockFor(Math.ceil(data.retryAfterMs / 1000));
-          } else {
-            input.focus();
-          }
-        } catch {
-          message.textContent = "No se pudo conectar con el bot";
-        } finally {
-          busy = false;
-          if (!input.disabled) submit.disabled = false;
-        }
-      });
-
-      input.addEventListener("input", () => {
-        if (input.value.length === 4) form.requestSubmit();
-      });
-    </script>
-  </body>
-</html>`;
-
+/**
+ * El PIN ya no bloquea la interfaz: solo confirma guardados.
+ * Al verificarlo se emite un token de un solo uso y de vida corta que la
+ * interfaz debe presentar en la petición que guarda el cambio.
+ */
 export class Security {
   constructor({ file, logger }) {
     this.file = file;
@@ -198,22 +21,13 @@ export class Security {
     this.data = null;
     this.failures = 0;
     this.blockedUntil = 0;
+    this.stepupTokens = new Map();
   }
 
   get enabled() {
     return Boolean(
       this.data?.enabled && this.data?.salt && this.data?.hash && this.data?.secret,
     );
-  }
-
-  get idleMinutes() {
-    const value = Number(this.data?.idleMinutes);
-    if (!Number.isFinite(value)) return DEFAULT_IDLE_MINUTES;
-    return Math.min(MAX_IDLE_MINUTES, Math.max(MIN_IDLE_MINUTES, Math.round(value)));
-  }
-
-  get idleMs() {
-    return this.idleMinutes * 60_000;
   }
 
   async load() {
@@ -276,32 +90,13 @@ export class Security {
       salt,
       hash: this.hashPin(pin, salt),
       secret: randomBytes(32).toString("hex"),
-      idleMinutes: this.idleMinutes,
       updatedAt: new Date().toISOString(),
     };
     await this.save();
     this.failures = 0;
     this.blockedUntil = 0;
-    this.logger?.info?.("PIN de acceso activado o actualizado");
-  }
-
-  async setIdleMinutes(minutes) {
-    if (!this.enabled) {
-      throw new TypeError("Activa primero el PIN");
-    }
-    const value = Number(minutes);
-    if (
-      !Number.isInteger(value) ||
-      value < MIN_IDLE_MINUTES ||
-      value > MAX_IDLE_MINUTES
-    ) {
-      throw new TypeError(
-        `El bloqueo debe estar entre ${MIN_IDLE_MINUTES} y ${MAX_IDLE_MINUTES} minutos`,
-      );
-    }
-    this.data.idleMinutes = value;
-    await this.save();
-    this.logger?.info?.(`Bloqueo automático: ${value} min sin actividad`);
+    this.stepupTokens.clear();
+    this.logger?.info?.("PIN para confirmar cambios activado o actualizado");
   }
 
   async removePin(currentPin) {
@@ -313,7 +108,8 @@ export class Security {
     await rm(this.file, { force: true });
     this.failures = 0;
     this.blockedUntil = 0;
-    this.logger?.info?.("PIN de acceso desactivado");
+    this.stepupTokens.clear();
+    this.logger?.info?.("PIN para confirmar cambios desactivado");
   }
 
   async login(pin) {
@@ -355,83 +151,32 @@ export class Security {
     };
   }
 
-  issueToken() {
-    const expires = Date.now() + this.idleMs;
-    const nonce = randomBytes(8).toString("hex");
-    const payload = `${expires}.${nonce}`;
-    const signature = createHmac("sha256", this.data.secret).update(payload).digest("hex");
-    return `${payload}.${signature}`;
-  }
-
-  decode(request) {
-    if (!this.enabled) return { valid: true, expires: Infinity };
-    const token = parseCookies(request.headers.cookie).get(COOKIE_NAME);
-    if (!token) return { valid: false };
-
-    const parts = String(token).split(".");
-    if (parts.length !== 3) return { valid: false };
-    const [expires, nonce, signature] = parts;
-    if (
-      !/^\d{10,16}$/.test(expires) ||
-      !/^[a-f0-9]{16}$/i.test(nonce) ||
-      !/^[a-f0-9]{64}$/i.test(signature)
-    ) {
-      return { valid: false };
-    }
-
-    const expected = createHmac("sha256", this.data.secret)
-      .update(`${expires}.${nonce}`)
-      .digest("hex");
-    const actual = Buffer.from(signature, "hex");
-    const wanted = Buffer.from(expected, "hex");
-    if (actual.length !== wanted.length || !timingSafeEqual(actual, wanted)) {
-      return { valid: false };
-    }
-
-    const expiry = Number(expires);
-    return { valid: expiry > Date.now(), expires: expiry };
-  }
-
-  isAuthenticated(request) {
-    return this.decode(request).valid;
-  }
-
-  allow(request) {
-    return !this.enabled || this.isAuthenticated(request);
-  }
-
-  /**
-   * Renueva la cookie cuando le queda menos de la mitad del tiempo de bloqueo.
-   * Si queda más que ese tiempo (p. ej. una cookie antigua de 12 h), la recorta
-   * al tiempo de inactividad configurado.
-   */
-  touch(request, response) {
-    if (!this.enabled) return;
-    const info = this.decode(request);
-    if (!info.valid) return;
-    const remaining = info.expires - Date.now();
-    if (remaining > this.idleMs || remaining < this.idleMs / 2) {
-      this.attachCookie(response);
+  pruneStepupTokens() {
+    const now = Date.now();
+    for (const [token, expires] of this.stepupTokens) {
+      if (expires <= now) this.stepupTokens.delete(token);
     }
   }
 
-  attachCookie(response) {
-    if (!this.enabled) return;
-    const token = this.issueToken();
-    response.setHeader(
-      "Set-Cookie",
-      `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${this.idleMinutes * 60}; HttpOnly; SameSite=Strict`,
-    );
+  issueStepupToken() {
+    this.pruneStepupTokens();
+    const token = randomBytes(24).toString("hex");
+    this.stepupTokens.set(token, Date.now() + STEPUP_TTL_MS);
+    return token;
   }
 
-  clearCookie(response) {
-    response.setHeader(
-      "Set-Cookie",
-      `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`,
-    );
+  consumeStepupToken(token) {
+    this.pruneStepupTokens();
+    const key = String(token ?? "");
+    if (!key || !this.stepupTokens.has(key)) return false;
+    this.stepupTokens.delete(key);
+    return true;
   }
 
-  loginPage() {
-    return LOGIN_PAGE;
+  async issueStepup(pin) {
+    if (!this.enabled) return { ok: true, token: null };
+    const result = await this.login(pin);
+    if (!result.ok) return result;
+    return { ok: true, token: this.issueStepupToken() };
   }
 }

@@ -888,6 +888,32 @@ textarea {
   margin-top: 2px;
 }
 
+.pin-panel {
+  width: min(360px, 100%);
+  height: auto;
+  margin: auto 12px 12px;
+  padding: 18px;
+  border-radius: 16px;
+}
+
+.pin-panel h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+#pinStepup {
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 24px;
+  letter-spacing: 10px;
+}
+
+.pin-error {
+  min-height: 16px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 .chat-messages {
   flex: 1;
   overflow-y: auto;

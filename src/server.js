@@ -66,16 +66,17 @@ export function createServer({
     response.json({ status: "ok", uptime: Math.floor((Date.now() - bootedAt) / 1000) });
   });
 
-  app.get("/api/auth/estado", (request, response) => {
+  app.get("/api/auth/estado", (_request, response) => {
     response.json({
       enabled: security.enabled,
-      authenticated: security.isAuthenticated(request),
-      idleMinutes: security.idleMinutes,
+      mode: "stepup",
     });
   });
 
-  app.post("/api/auth/login", async (request, response) => {
-    const result = await security.login(request.body?.pin);
+  // El PIN no abre la interfaz: confirma un guardado concreto y entrega un
+  // token de un solo uso para la petición que hace el cambio.
+  app.post("/api/auth/stepup", async (request, response) => {
+    const result = await security.issueStepup(request.body?.pin);
     if (!result.ok) {
       if (result.retryAfterMs) {
         response.setHeader("Retry-After", Math.ceil(result.retryAfterMs / 1000));
@@ -87,52 +88,45 @@ export function createServer({
       });
       return;
     }
-    security.attachCookie(response);
-    response.json({ ok: true });
-  });
-
-  app.post("/api/auth/logout", (_request, response) => {
-    security.clearCookie(response);
-    response.json({ ok: true });
-  });
-
-  app.use((request, response, next) => {
-    if (security.allow(request)) {
-      security.touch(request, response);
-      next();
-      return;
-    }
-    if (request.path.startsWith("/api/")) {
-      response.status(401).json({ error: "Introduce el PIN para continuar", auth: false });
-      return;
-    }
-    response
-      .status(401)
-      .set("Cache-Control", "no-store")
-      .type("html")
-      .send(security.loginPage());
-  });
-
-  app.post("/api/auth/ping", (_request, response) => {
-    response.json({ ok: true });
-  });
-
-  app.post("/api/auth/idle", async (request, response) => {
-    await security.setIdleMinutes(request.body?.minutes);
-    security.attachCookie(response);
-    response.json({ ok: true, idleMinutes: security.idleMinutes });
+    response.json({ ok: true, token: result.token });
   });
 
   app.post("/api/auth/pin", async (request, response) => {
     await security.setPin(request.body?.currentPin, request.body?.newPin);
-    security.attachCookie(response);
     response.json({ ok: true, enabled: true });
   });
 
   app.post("/api/auth/pin/remove", async (request, response) => {
     await security.removePin(request.body?.currentPin);
-    security.clearCookie(response);
     response.json({ ok: true, enabled: false });
+  });
+
+  // Ver sin PIN; guardar, solo con el token de un PIN recién ingresado.
+  app.use((request, response, next) => {
+    if (request.path.startsWith("/api/auth/")) {
+      next();
+      return;
+    }
+    if (!request.path.startsWith("/api/")) {
+      next();
+      return;
+    }
+    if (["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      next();
+      return;
+    }
+    if (!security.enabled) {
+      next();
+      return;
+    }
+    if (security.consumeStepupToken(request.get("x-stepup-token"))) {
+      next();
+      return;
+    }
+    response.status(401).json({
+      error: "Introduce el PIN para guardar el cambio",
+      pinRequired: true,
+    });
   });
 
   app.get("/api/state", (_request, response) => {

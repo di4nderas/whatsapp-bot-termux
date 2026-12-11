@@ -814,8 +814,10 @@
             <span id="pinBadge" class="badge">—</span>
           </div>
           <p class="muted small">
-            PIN de 4 dígitos para abrir esta interfaz. Protege la página y la API del
-            bot; no cambia la seguridad de WhatsApp ni la de la tablet.
+            PIN de 4 dígitos para confirmar cambios. La interfaz se puede ver y
+            consultar sin PIN; el PIN se pide únicamente al guardar una
+            modificación (ajustes, reglas, programados, mensajes, conexión o
+            actualizaciones). Sin el PIN correcto, el cambio no se guarda.
           </p>
           <label class="hidden" id="pinCurrentBox">
             PIN actual
@@ -852,25 +854,7 @@
           <div class="row gap wrap">
             <button id="btnSavePin" class="btn primary" type="button">Guardar PIN</button>
             <button id="btnRemovePin" class="btn danger hidden" type="button">Quitar PIN</button>
-            <button id="btnPinLogout" class="btn hidden" type="button">Bloquear ahora</button>
           </div>
-          <label class="hidden" id="pinIdleBox">
-            Bloquear automáticamente
-            <select id="pinIdle">
-              <option value="1">1 minuto sin actividad</option>
-              <option value="5">5 minutos sin actividad</option>
-              <option value="10">10 minutos sin actividad</option>
-              <option value="15">15 minutos sin actividad</option>
-              <option value="30">30 minutos sin actividad</option>
-              <option value="60">1 hora sin actividad</option>
-              <option value="120">2 horas sin actividad</option>
-              <option value="240">4 horas sin actividad</option>
-            </select>
-          </label>
-          <p class="muted small hidden" id="pinIdleHint">
-            La sesión se renueva mientras usas la interfaz. Si dejas de tocarla, se
-            bloquea sola al cumplirse ese tiempo.
-          </p>
         </div>
         <div class="card">
           <h2>Actualizaciones</h2>
@@ -932,16 +916,35 @@
       <button data-tab="registro">Log</button>
     </nav>
 
-    <button
-      id="btnLockFloat"
-      class="lock-fab hidden"
-      type="button"
-      title="Bloquear la interfaz"
-    >
-      <span aria-hidden="true">🔒</span> Bloquear
-    </button>
-
     <div id="toast" class="toast hidden"></div>
+
+    <div id="pinModal" class="modal hidden">
+      <div class="modal-panel pin-panel">
+        <form id="pinStepupForm" class="stack">
+          <h2>Confirmar cambio</h2>
+          <p class="muted small">
+            Introduce el PIN para guardar este cambio. Si no lo ingresas, no se
+            guardará nada.
+          </p>
+          <input
+            id="pinStepup"
+            type="password"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="4"
+            autocomplete="off"
+            aria-label="PIN de 4 dígitos"
+          />
+          <div id="pinStepupError" class="pin-error" role="alert"></div>
+          <div class="row gap">
+            <button id="btnPinCancel" class="btn" type="button">Cancelar</button>
+            <button id="btnPinConfirm" class="btn primary" type="submit">
+              Confirmar y guardar
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <div id="chatModal" class="modal hidden">
       <div class="modal-panel">

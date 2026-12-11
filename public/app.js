@@ -75,7 +75,7 @@ const state = {
   linkMode: "qr",
   pairingLoading: false,
   previewUrl: null,
-  security: { enabled: false, authenticated: true, idleMinutes: 30 },
+  security: { enabled: false },
   bootedAt: null,
   activity: { items: [], summary: null, filter: "all", paused: false },
 };
@@ -115,10 +115,9 @@ const ACTIVITY_TYPE_CODE = {
   system: "sys",
 };
 
-let lastActivityAt = Date.now();
-let lastPingAt = 0;
-let idleTimer = null;
-let locking = false;
+let stepupPromise = null;
+let stepupResolve = null;
+let stepupReject = null;
 
 const STATUS = {
   idle: { text: "Sin iniciar", cls: "idle" },
@@ -145,11 +144,26 @@ function toast(message, type = "") {
 }
 
 async function api(path, options = {}) {
+  const method = String(options.method || "GET").toUpperCase();
+  const cleanPath = String(path).split("?")[0];
+  const isWrite = !["GET", "HEAD", "OPTIONS"].includes(method);
+  const authPath = cleanPath.startsWith("/api/auth/");
+
+  let requestOptions = options;
+  if (isWrite && state.security.enabled && !authPath) {
+    // Sin PIN correcto no se envía la petición: el cambio no se guarda.
+    const token = await promptStepupPin();
+    requestOptions = {
+      ...options,
+      headers: { ...(options.headers || {}), "X-Stepup-Token": token },
+    };
+  }
+
   let response;
   try {
     response = await fetch(path, {
-      headers: { "Content-Type": "application/json" },
-      ...options,
+      ...requestOptions,
+      headers: { "Content-Type": "application/json", ...(requestOptions.headers || {}) },
     });
   } catch {
     throw new Error(
@@ -157,10 +171,6 @@ async function api(path, options = {}) {
     );
   }
   const raw = await response.text();
-  if (response.status === 401) {
-    window.location.replace("/");
-    throw new Error("Sesión cerrada. Introduce el PIN.");
-  }
   let data = null;
   try {
     data = raw ? JSON.parse(raw) : null;
@@ -511,33 +521,76 @@ async function saveConfig(message = "Guardado") {
   toast(message, "ok");
 }
 
-function idleMs() {
-  const minutes = Number(state.security?.idleMinutes) || 30;
-  return Math.max(1, minutes) * 60_000;
-}
-
-function markActivity() {
-  lastActivityAt = Date.now();
-}
-
-function ensureIdleOption(minutes) {
-  const select = $("pinIdle");
-  if (!select) return;
-  const exists = [...select.options].some((option) => option.value === String(minutes));
-  if (!exists) {
-    const option = document.createElement("option");
-    option.value = String(minutes);
-    option.textContent = `${minutes} minutos sin actividad`;
-    select.appendChild(option);
+function promptStepupPin() {
+  if (stepupPromise) return stepupPromise;
+  const modal = $("pinModal");
+  const input = $("pinStepup");
+  const error = $("pinStepupError");
+  if (!modal || !input) {
+    return Promise.reject(new Error("Introduce el PIN para guardar el cambio."));
   }
-  select.value = String(minutes);
+  input.value = "";
+  if (error) error.textContent = "";
+  modal.classList.remove("hidden");
+  stepupPromise = new Promise((resolve, reject) => {
+    stepupResolve = resolve;
+    stepupReject = reject;
+  });
+  setTimeout(() => input.focus(), 50);
+  return stepupPromise;
+}
+
+function closeStepupPin() {
+  $("pinModal")?.classList.add("hidden");
+  stepupResolve = null;
+  stepupReject = null;
+  stepupPromise = null;
+}
+
+function cancelStepupPin() {
+  const reject = stepupReject;
+  closeStepupPin();
+  reject?.(new Error("Cambio cancelado: no se ingresó el PIN."));
+}
+
+async function submitStepupPin() {
+  const pin = pinValue("pinStepup");
+  const error = $("pinStepupError");
+  const input = $("pinStepup");
+  if (!/^\d{4}$/.test(pin)) {
+    if (error) error.textContent = "El PIN debe tener 4 dígitos";
+    input?.focus();
+    return;
+  }
+
+  let response;
+  try {
+    response = await fetch("/api/auth/stepup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    });
+  } catch {
+    if (error) error.textContent = "No se pudo conectar con el bot";
+    return;
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (error) error.textContent = data.error || "PIN incorrecto";
+    if (input) input.value = "";
+    input?.focus();
+    return;
+  }
+
+  const resolve = stepupResolve;
+  closeStepupPin();
+  resolve?.(data.token || null);
 }
 
 function applySecurity(status) {
   state.security = {
     enabled: Boolean(status?.enabled),
-    authenticated: Boolean(status?.authenticated),
-    idleMinutes: Number(status?.idleMinutes) || 30,
   };
   const badge = $("pinBadge");
   if (badge) {
@@ -546,68 +599,9 @@ function applySecurity(status) {
   }
   $("pinCurrentBox")?.classList.toggle("hidden", !state.security.enabled);
   $("btnRemovePin")?.classList.toggle("hidden", !state.security.enabled);
-  $("btnPinLogout")?.classList.toggle("hidden", !state.security.enabled);
-  $("btnLockFloat")?.classList.toggle("hidden", !state.security.enabled);
-  $("pinIdleBox")?.classList.toggle("hidden", !state.security.enabled);
-  $("pinIdleHint")?.classList.toggle("hidden", !state.security.enabled);
-  if (state.security.enabled) ensureIdleOption(state.security.idleMinutes);
   if ($("pinCurrent")) $("pinCurrent").value = "";
   if ($("pinNew")) $("pinNew").value = "";
   if ($("pinRepeat")) $("pinRepeat").value = "";
-  markActivity();
-  startIdleLock();
-}
-
-async function pingSession() {
-  lastPingAt = Date.now();
-  try {
-    await api("/api/auth/ping", { method: "POST", body: "{}" });
-  } catch {
-    /* si la sesión caducó, api() ya redirige al PIN */
-  }
-}
-
-function checkIdleLock() {
-  if (!state.security?.enabled || locking) return;
-  const now = Date.now();
-  const idleFor = now - lastActivityAt;
-  if (idleFor >= idleMs()) {
-    locking = true;
-    logoutPin();
-    return;
-  }
-  const pingEvery = Math.max(15_000, Math.min(60_000, Math.floor(idleMs() / 3)));
-  if (now - lastPingAt >= pingEvery) pingSession();
-}
-
-function startIdleLock() {
-  if (idleTimer) return;
-  idleTimer = setInterval(checkIdleLock, 10_000);
-}
-
-function bindIdleActivity() {
-  const options = { passive: true };
-  for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "input", "change", "scroll"]) {
-    window.addEventListener(event, markActivity, options);
-  }
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) checkIdleLock();
-  });
-}
-
-async function saveIdleMinutes() {
-  const minutes = Number($("pinIdle")?.value);
-  if (!Number.isInteger(minutes) || minutes < 1) return;
-  try {
-    await api("/api/auth/idle", {
-      method: "POST",
-      body: JSON.stringify({ minutes }),
-    });
-    toast("Bloqueo automático actualizado", "ok");
-    await refreshSecurity();
-  } catch (error) {
-    toast(error.message, "error");
-  }
 }
 
 async function refreshSecurity() {
@@ -670,15 +664,6 @@ async function removePin() {
   } catch (error) {
     toast(error.message, "error");
   }
-}
-
-async function logoutPin() {
-  try {
-    await api("/api/auth/logout", { method: "POST", body: "{}" });
-  } catch {
-    /* da igual: se recarga igualmente */
-  }
-  window.location.replace("/");
 }
 
 function renderRules() {
@@ -1773,14 +1758,19 @@ function syncScheduledFile() {
 }
 
 async function uploadScheduledFile(file) {
+  const headers = {
+    "Content-Type": file.type || "application/octet-stream",
+    "X-File-Name": encodeURIComponent(file.name || "adjunto"),
+  };
+  if (state.security.enabled) {
+    headers["X-Stepup-Token"] = await promptStepupPin();
+  }
+
   let response;
   try {
     response = await fetch("/api/programados/adjuntos", {
       method: "POST",
-      headers: {
-        "Content-Type": file.type || "application/octet-stream",
-        "X-File-Name": encodeURIComponent(file.name || "adjunto"),
-      },
+      headers,
       body: file,
     });
   } catch {
@@ -1791,10 +1781,6 @@ async function uploadScheduledFile(file) {
     data = await response.json();
   } catch {
     data = null;
-  }
-  if (response.status === 401) {
-    window.location.replace("/");
-    throw new Error("Sesión cerrada. Introduce el PIN.");
   }
   if (!response.ok) throw new Error(data?.error || "No se pudo subir el archivo");
   return data.attachment;
@@ -2405,6 +2391,8 @@ function bindEvents() {
     try {
       await saveConfig(rule.enabled ? "Regla activada" : "Regla desactivada");
     } catch (error) {
+      input.checked = !input.checked;
+      rule.enabled = input.checked;
       toast(error.message, "error");
     }
   });
@@ -2457,14 +2445,13 @@ function bindEvents() {
   $("btnRemovePin").addEventListener("click", () => {
     removePin().catch((error) => toast(error.message, "error"));
   });
-  $("btnPinLogout").addEventListener("click", () => {
-    logoutPin();
+  $("btnPinCancel")?.addEventListener("click", cancelStepupPin);
+  $("pinStepupForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitStepupPin();
   });
-  $("btnLockFloat").addEventListener("click", () => {
-    logoutPin();
-  });
-  $("pinIdle").addEventListener("change", () => {
-    saveIdleMinutes().catch((error) => toast(error.message, "error"));
+  $("pinStepup")?.addEventListener("input", (event) => {
+    if (event.target.value.replace(/\D/g, "").length === 4) submitStepupPin();
   });
 
   $("btnResetConfig").addEventListener("click", async () => {
@@ -2550,7 +2537,6 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
-  bindIdleActivity();
   connectEvents();
   initScheduledForm();
 
@@ -2565,11 +2551,11 @@ async function init() {
     renderConfig();
     applyBotState(data.bot);
     if (data.activity) state.activity.summary = data.activity;
+    await refreshSecurity();
 
     await loadChats();
     await loadActivity().catch(() => {});
     loadLogs().catch(() => {});
-    await refreshSecurity();
   } catch (error) {
     toast(`No se pudo cargar el estado: ${error.message}`, "error");
   }
