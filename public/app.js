@@ -882,6 +882,92 @@ function renderUptime() {
   element.textContent = `Activo ${formatUptime(seconds)}`;
 }
 
+function initMatrixBackground() {
+  const canvas = $("matrixBg");
+  const hero = canvas?.closest(".hero");
+  if (!canvas || !hero) return;
+
+  const context = canvas.getContext("2d");
+  if (!context) return;
+
+  const chars = "アイウエオカキクケコサシスセソタチツテト0123456789";
+  const columnWidth = 18;
+  const rowHeight = 17;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let drops = [];
+  let width = 0;
+  let height = 0;
+
+  const newDrop = (startAtTop = false) => ({
+    x: Math.floor(Math.random() * Math.max(1, Math.floor(width / columnWidth))) * columnWidth,
+    y: startAtTop ? 0 : Math.random() * -height,
+    speed: 0.35 + Math.random() * 0.85,
+    length: 8 + Math.floor(Math.random() * 9),
+  });
+
+  const resize = () => {
+    const rect = hero.getBoundingClientRect();
+    width = Math.round(rect.width);
+    height = Math.round(rect.height);
+    if (!width || !height) return;
+    const scale = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    const columns = Math.max(1, Math.floor(width / columnWidth));
+    drops = Array.from({ length: columns }, (_, index) => {
+      const drop = newDrop();
+      drop.x = index * columnWidth;
+      drop.y = Math.random() * -height;
+      return drop;
+    });
+  };
+
+  const draw = () => {
+    if (!width || !height) return;
+    context.clearRect(0, 0, width, height);
+    context.font = "13px var(--mono), monospace";
+    context.textAlign = "center";
+
+    for (const drop of drops) {
+      for (let i = 0; i < drop.length; i += 1) {
+        const y = drop.y - i * rowHeight;
+        if (y < -rowHeight || y > height + rowHeight) continue;
+        const head = i === 0;
+        context.fillStyle = head
+          ? "rgba(167, 243, 208, 0.9)"
+          : `rgba(52, 211, 153, ${(0.44 * (1 - i / drop.length)).toFixed(3)})`;
+        context.fillText(chars[Math.floor(Math.random() * chars.length)], drop.x + columnWidth / 2, y);
+      }
+      drop.y += drop.speed * rowHeight * 0.55;
+      if (drop.y - drop.length * rowHeight > height) Object.assign(drop, newDrop(true));
+    }
+  };
+
+  resize();
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(resize).observe(hero);
+  } else {
+    window.addEventListener("resize", resize);
+  }
+
+  if (reduced) {
+    draw();
+    return;
+  }
+
+  let lastDraw = 0;
+  const loop = (time) => {
+    if (!document.hidden && time - lastDraw >= 85) {
+      if (!width || !height) resize();
+      draw();
+      lastDraw = time;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
 function activityMatches(item) {
   const filter = state.activity.filter;
   if (filter === "all") return true;
@@ -2539,6 +2625,7 @@ async function init() {
   bindEvents();
   connectEvents();
   initScheduledForm();
+  initMatrixBackground();
 
   try {
     const data = await api("/api/state");
