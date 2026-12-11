@@ -1168,6 +1168,23 @@ function renderPipeline(bot) {
   if (hint) hint.textContent = connected ? "actualizado en vivo" : "sin conexión";
 }
 
+function renderHeroStrip(bot) {
+  const lastEvent = $("heroLastEvent");
+  if (lastEvent) {
+    const last = state.activity.items[0];
+    lastEvent.textContent = last ? `${last.title} · ${formatAgo(last.at)}` : "Sin actividad todavía";
+    lastEvent.title = last ? last.title : "";
+  }
+
+  const pending =
+    (bot?.photos?.stats?.pending ?? 0) + (bot?.resguardos?.stats?.pending ?? 0);
+  const pendingElement = $("heroPending");
+  if (pendingElement) pendingElement.textContent = `${pending} por enviar`;
+
+  const queueElement = $("heroQueue");
+  if (queueElement) queueElement.textContent = `${bot?.queuedChats ?? 0} chat(s)`;
+}
+
 function renderOverview(bot) {
   if (!bot) return;
 
@@ -1295,6 +1312,8 @@ function renderOverview(bot) {
     healthBadge.textContent = stable ? "Estable" : "Atención";
     healthBadge.className = `badge ${stable ? "ok" : "warn"}`;
   }
+
+  renderHeroStrip(bot);
 }
 
 async function copyText(text, message = "Copiado") {
