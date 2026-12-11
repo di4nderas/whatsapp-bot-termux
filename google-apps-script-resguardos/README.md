@@ -15,8 +15,8 @@ el grupo, el bot, el webhook ni la pestaña `Fotos` que ya funcionan.
   punto reportado** en la pestaña configurada, por defecto `Resguardos`.
 - El visor web agrupa esos puntos y muestra **un solo renglón por servicio**
   (placa + remitente + fecha), sumando fotos, textos y puntos. El botón
-  **Ver texto** abre una ficha con los campos del reporte ordenados y resaltados,
-  y cada ficha muestra la fecha con la hora de envío del reporte.
+  **Ver reporte** abre una ficha con los campos ordenados, la fecha y hora de
+  envío de cada punto, y los datos del personal.
 - Las miniaturas se abren en un visor interno: no descargan el archivo.
 - La IA de Google es opcional: solo interpreta variantes ambiguas (por ejemplo,
   “llegada a Minka, segundo punto”, “servicio culminado”). Las reglas de
@@ -72,14 +72,16 @@ Si luego cambias `Code.gs`, crea una **nueva versión** de la implementación.
 
 ### Si la web app muestra 0 reportes pero la hoja sí tiene datos
 
-El visor muestra una línea de diagnóstico debajo del título:
+El visor muestra la versión junto al subtítulo y el diagnóstico dentro de
+**Detalles técnicos**, al pie de la tabla:
 
 ```text
-Hoja «Libro» · pestaña «Resguardos» · 57 fila(s) · encabezado en fila 1 […] · visor 2026-12-10
+Hoja «Libro» · pestaña «Resguardos» · 57 fila(s) · encabezado en fila 1 […] · visor 2026-12-11a
 ```
 
-- **Esa línea no aparece** → la web app sigue ejecutando una versión vieja.
-  Crea una **nueva versión** de la implementación y vuelve a abrir el `/exec`.
+- **La versión no cambia** (`visor …`) → la web app sigue ejecutando una versión
+  vieja. Crea una **nueva versión** de la implementación y vuelve a abrir el
+  `/exec`.
 - **Muestra otra hoja o «pestaña X» distinta** → la URL `/exec` pertenece a otro
   proyecto/hoja. Usa la URL del proyecto de Resguardos y pulsa **Probar webhook**
   en el bot para guardar el ID correcto.
