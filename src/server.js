@@ -33,6 +33,7 @@ export function createServer({
   security,
   attachmentsDir = path.join(DATA_DIR, "adjuntos"),
   onConfigChange,
+  activity = null,
 }) {
   const app = express();
   const clients = new Set();
@@ -57,6 +58,9 @@ export function createServer({
   bot.on("log", (entry) => broadcast("log", entry));
   bot.on("chat", (payload) => broadcast("chat", payload));
   updates.on("checked", (result) => broadcast("updates", result));
+  activity?.onEvent((item) => {
+    broadcast("activity", { item, summary: activity.summary() });
+  });
 
   app.get("/api/health", (_request, response) => {
     response.json({ status: "ok", uptime: Math.floor((Date.now() - bootedAt) / 1000) });
@@ -145,6 +149,16 @@ export function createServer({
       config: bot.config,
       updates: updates.lastCheck(),
       lastUpdate: lastUpdateInfo(),
+      activity: activity?.summary() || null,
+    });
+  });
+
+  app.get("/api/activity", (request, response) => {
+    const limit = Number.parseInt(String(request.query.limit || "200"), 10);
+    response.json({
+      items: activity?.list({ limit, type: request.query.type }) || [],
+      summary: activity?.summary() || null,
+      mode: "session",
     });
   });
 
@@ -183,12 +197,26 @@ export function createServer({
     const normalized = normalizeConfig(request.body?.config ?? request.body, defaults);
     const saved = await saveConfig(normalized);
     onConfigChange(saved);
+    activity?.add({
+      type: "system",
+      stage: "system",
+      level: "info",
+      title: "Configuración guardada",
+      detail: "Cambios aplicados al bot",
+    });
     response.json({ config: saved });
   });
 
   app.post("/api/config/reset", async (_request, response) => {
     const fresh = await resetConfig();
     onConfigChange(fresh);
+    activity?.add({
+      type: "system",
+      stage: "system",
+      level: "warn",
+      title: "Configuración restablecida",
+      detail: "Se volvieron a los valores por defecto",
+    });
     response.json({ config: fresh });
   });
 
@@ -377,6 +405,13 @@ export function createServer({
 
   app.post("/api/updates/apply", async (_request, response) => {
     const result = await updates.apply();
+    activity?.add({
+      type: "system",
+      stage: "system",
+      level: result.ok === false ? "error" : "ok",
+      title: "Actualización aplicada",
+      detail: String(result.message || result.result || "Proceso completado").slice(0, 160),
+    });
     response.json(result);
     if (result.restart) {
       setTimeout(() => process.exit(42), 800);
@@ -385,6 +420,13 @@ export function createServer({
 
   app.post("/api/updates/rollback", async (_request, response) => {
     const result = await updates.rollback();
+    activity?.add({
+      type: "system",
+      stage: "system",
+      level: result.ok === false ? "error" : "warn",
+      title: "Actualización revertida",
+      detail: String(result.message || result.result || "Proceso completado").slice(0, 160),
+    });
     response.json(result);
     if (result.restart) {
       setTimeout(() => process.exit(42), 800);

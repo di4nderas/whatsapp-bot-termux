@@ -8,6 +8,7 @@ import {
   sweepAttachments,
   typeForFile,
 } from "./attachments.js";
+import { maskChat } from "./activity.js";
 
 const TICK_MS = 30_000;
 const MIN_RETRY_MS = 60_000;
@@ -158,12 +159,13 @@ function normalizeSchedule(input) {
 }
 
 export class Scheduler {
-  constructor({ file, logger, send, resolveName, onLog, countryCode = "", attachmentsDir = "" }) {
+  constructor({ file, logger, send, resolveName, onLog, onActivity = null, countryCode = "", attachmentsDir = "" }) {
     this.file = file;
     this.logger = logger;
     this.send = send;
     this.resolveName = resolveName;
     this.onLog = onLog;
+    this.onActivity = onActivity;
     this.attachmentsDir = attachmentsDir;
     this.items = [];
     this.timer = null;
@@ -300,6 +302,13 @@ export class Scheduler {
     this.items.push(item);
     await this.save();
     this.onLog?.("info", `Mensaje programado para el ${new Date(nextAt).toLocaleString("es")}`);
+    this.onActivity?.({
+      type: "scheduled",
+      stage: "scheduler",
+      level: "info",
+      title: "Mensaje programado",
+      detail: `${maskChat(name, jid)} · ${new Date(nextAt).toLocaleString("es")}`,
+    });
     return this.view(item);
   }
 
@@ -395,6 +404,13 @@ export class Scheduler {
             "info",
             `Mensaje programado enviado a ${item.target.name || item.target.jid}`,
           );
+          this.onActivity?.({
+            type: "scheduled",
+            stage: "scheduler",
+            level: "ok",
+            title: "Programado enviado",
+            detail: maskChat(item.target.name, item.target.jid),
+          });
           if (item.schedule.type === "once") {
             item.status = "enviado";
             item.nextAt = null;
@@ -405,6 +421,13 @@ export class Scheduler {
           item.attempts = (item.attempts || 0) + 1;
           item.lastError = error.message;
           this.onLog?.("warn", `Mensaje programado: ${error.message}`);
+          this.onActivity?.({
+            type: "scheduled",
+            stage: "scheduler",
+            level: "error",
+            title: "Programado falló",
+            detail: String(error.message || "").slice(0, 160),
+          });
         }
         changed = true;
       }
@@ -432,6 +455,13 @@ export class Scheduler {
       this.advance(item);
     }
     this.onLog?.("warn", `Mensaje programado omitido (${reason})`);
+    this.onActivity?.({
+      type: "scheduled",
+      stage: "scheduler",
+      level: "warn",
+      title: "Programado omitido",
+      detail: String(reason || "").slice(0, 160),
+    });
   }
 
   async save() {

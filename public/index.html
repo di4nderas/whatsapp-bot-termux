@@ -24,13 +24,19 @@
 
     <main>
       <section class="view" id="view-estado">
-        <div class="card">
-          <div class="card-head">
-            <h2>Estado</h2>
-            <span id="statusBadge" class="badge">—</span>
+        <div class="card hero">
+          <div class="hero-head">
+            <div class="hero-copy">
+              <p class="eyebrow">Centro de actividad</p>
+              <h2>Estado del bot</h2>
+              <p id="statusText" class="muted">Cargando…</p>
+              <p id="accountLine" class="account hidden"></p>
+            </div>
+            <div class="hero-side">
+              <span id="statusBadge" class="badge">—</span>
+              <span id="heroUptime" class="hero-uptime">—</span>
+            </div>
           </div>
-          <p id="statusText" class="muted">Cargando…</p>
-          <p id="accountLine" class="account hidden"></p>
 
           <div class="row wrap gap" id="linkModeActions">
             <button id="btnShowQr" class="btn primary" type="button">Vincular con QR</button>
@@ -95,8 +101,65 @@
         </div>
 
         <div class="card">
-          <h2>Resumen</h2>
+          <div class="card-head">
+            <h2>Resumen</h2>
+            <span id="kpiWindow" class="muted small">desde el arranque</span>
+          </div>
           <div class="stats" id="statsGrid"></div>
+          <div id="sparkline" class="sparkline"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Flujo en vivo</h2>
+            <span id="pipelineHint" class="muted small">—</span>
+          </div>
+          <div id="pipeline" class="pipeline"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Actividad</h2>
+            <div class="row gap">
+              <span id="activityCount" class="muted small"></span>
+              <button id="btnActivityPause" class="btn small" type="button">Pausar</button>
+            </div>
+          </div>
+          <div id="activityFilters" class="filters"></div>
+          <div id="activityList" class="activity-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Resguardos</h2>
+            <span id="ovResguardosBadge" class="badge">—</span>
+          </div>
+          <div id="ovResguardoBoard" class="kanban"></div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head">
+              <h2>Fotos</h2>
+              <span id="ovPhotosBadge" class="badge">—</span>
+            </div>
+            <div id="ovPhotos" class="stats mini"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>IA local</h2>
+              <span id="ovAiBadge" class="badge">—</span>
+            </div>
+            <div id="ovAi" class="stats mini"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Salud</h2>
+            <span id="ovHealthBadge" class="badge">—</span>
+          </div>
+          <div id="ovHealth" class="health-grid"></div>
         </div>
       </section>
 

@@ -76,6 +76,24 @@ const state = {
   pairingLoading: false,
   previewUrl: null,
   security: { enabled: false, authenticated: true, idleMinutes: 30 },
+  bootedAt: null,
+  activity: { items: [], summary: null, filter: "all", paused: false },
+};
+
+const ACTIVITY_FILTERS = [
+  { id: "all", label: "Todo" },
+  { id: "messages", label: "Mensajes" },
+  { id: "photos", label: "Fotos" },
+  { id: "resguardos", label: "Resguardos" },
+  { id: "system", label: "Sistema" },
+  { id: "alerts", label: "Alertas" },
+];
+
+const ACTIVITY_TYPES = {
+  messages: ["whatsapp", "rules", "ai", "reply"],
+  photos: ["photo"],
+  resguardos: ["resguardo"],
+  system: ["scheduled", "connection", "system"],
 };
 
 let lastActivityAt = Date.now();
@@ -283,6 +301,9 @@ function applyBotState(bot) {
 
   renderPhotosStatus(bot.photos);
   renderResguardoStatus(bot.resguardos);
+  renderPipeline(bot);
+  renderOverview(bot);
+  renderUptime();
 }
 
 function setLinkMode(mode) {
@@ -818,6 +839,381 @@ function renderResguardoStatus(resguardos) {
       </div>`;
     })
     .join("");
+}
+
+function activityIcon(type) {
+  const paths = {
+    whatsapp: '<path d="M4 5h16v11H8l-4 3z"/>',
+    rules: '<path d="M4 6h16M4 12h10M4 18h7"/>',
+    ai: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/>',
+    reply: '<path d="M4 12l16-8v16z"/>',
+    photo:
+      '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M4 16l4-4 3 3 3-3 6 5"/>',
+    resguardo: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5"/><path d="M10 13l2 2 3-4"/>',
+    scheduled: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+    connection: '<path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/>',
+    system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[type] || paths.system}</svg>`;
+}
+
+function formatAgo(iso) {
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return "";
+  const sec = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (sec < 45) return "ahora";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `hace ${min} min`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  return new Date(time).toLocaleDateString("es-ES", { day: "2-digit", month: "short" });
+}
+
+function maskPhoneUi(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits.length > 4 ? `${digits.slice(0, 2)}•••${digits.slice(-2)}` : "•••";
+}
+
+function formatUptime(seconds) {
+  const total = Math.max(0, Number(seconds) || 0);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days) return `${days} d ${hours} h`;
+  if (hours) return `${hours} h ${minutes} min`;
+  return `${minutes} min`;
+}
+
+function renderUptime() {
+  const element = $("heroUptime");
+  if (!element) return;
+  const seconds = state.bootedAt
+    ? Math.floor((Date.now() - state.bootedAt) / 1000)
+    : state.app?.uptime || 0;
+  element.textContent = `Activo ${formatUptime(seconds)}`;
+}
+
+function activityMatches(item) {
+  const filter = state.activity.filter;
+  if (filter === "all") return true;
+  if (filter === "alerts") return item.level === "warn" || item.level === "error";
+  return (ACTIVITY_TYPES[filter] || []).includes(item.type);
+}
+
+function renderActivityFilters() {
+  const box = $("activityFilters");
+  if (!box) return;
+  box.innerHTML = ACTIVITY_FILTERS.map(
+    (filter) =>
+      `<button type="button" class="filter-chip ${
+        state.activity.filter === filter.id ? "active" : ""
+      }" data-filter="${filter.id}">${filter.label}</button>`,
+  ).join("");
+}
+
+function renderActivity() {
+  const box = $("activityList");
+  if (!box) return;
+  renderActivityFilters();
+  const items = state.activity.items.filter(activityMatches).slice(0, 120);
+  const count = $("activityCount");
+  if (count) count.textContent = `${state.activity.items.length} evento(s) · sesión actual`;
+
+  if (!items.length) {
+    box.innerHTML = '<p class="act-empty">Sin actividad todavía. Los eventos aparecerán aquí.</p>';
+    return;
+  }
+
+  box.innerHTML = items
+    .map((item) => {
+      const when = new Date(item.at);
+      const title = Number.isNaN(when.getTime())
+        ? ""
+        : when.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" });
+      return `<div class="act-item ${escapeHtml(item.level)}">
+        <span class="act-icon">${activityIcon(item.type)}</span>
+        <div class="act-body">
+          <div class="act-title">
+            <span>${escapeHtml(item.title)}</span>
+            <time datetime="${escapeHtml(item.at)}" title="${escapeHtml(title)}">${formatAgo(
+              item.at,
+            )}</time>
+          </div>
+          ${item.detail ? `<div class="act-detail">${escapeHtml(item.detail)}</div>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function applyActivity(payload) {
+  if (state.activity.paused) return;
+  if (payload?.item) {
+    const exists = state.activity.items.some((item) => item.id === payload.item.id);
+    if (!exists) {
+      state.activity.items.unshift(payload.item);
+      if (state.activity.items.length > 400) state.activity.items.length = 400;
+    }
+  }
+  if (payload?.summary) state.activity.summary = payload.summary;
+  renderActivity();
+  renderSparkline();
+  renderOverview(state.bot);
+}
+
+async function loadActivity() {
+  const data = await api("/api/activity?limit=300");
+  state.activity.items = Array.isArray(data.items) ? data.items : [];
+  state.activity.summary = data.summary || null;
+  renderActivity();
+  renderSparkline();
+  renderOverview(state.bot);
+}
+
+function renderSparkline() {
+  const box = $("sparkline");
+  if (!box) return;
+  const hourly = state.activity.summary?.hourly || [];
+  if (!hourly.length) {
+    box.innerHTML = "";
+    return;
+  }
+
+  const width = 240;
+  const height = 42;
+  const gap = 3;
+  const bar = (width - gap * (hourly.length - 1)) / hourly.length;
+  const max = Math.max(1, ...hourly.map((entry) => entry.total));
+  const bars = hourly
+    .map((entry, index) => {
+      const barHeight = Math.max(2, Math.round((entry.total / max) * (height - 4)));
+      const x = index * (bar + gap);
+      const y = height - barHeight;
+      return `<rect class="bar ${max > 1 && entry.total === max ? "hot" : ""}" x="${x.toFixed(
+        1,
+      )}" y="${y}" width="${bar.toFixed(1)}" height="${barHeight}" rx="1.5"></rect>`;
+    })
+    .join("");
+
+  const first = new Date(hourly[0].hour).toLocaleTimeString("es-ES", { hour: "2-digit" });
+  const last = new Date(hourly[hourly.length - 1].hour).toLocaleTimeString("es-ES", {
+    hour: "2-digit",
+  });
+
+  box.innerHTML = `<div class="sparkline-head"><span>${first}</span><span>actividad por hora</span><span>${last}</span></div><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Actividad por hora">${bars}</svg>`;
+}
+
+function renderPipeline(bot) {
+  const box = $("pipeline");
+  if (!box) return;
+
+  const config = state.config || {};
+  const stats = bot.stats || {};
+  const rules = Array.isArray(config.rules) ? config.rules : [];
+  const activeRules = rules.filter((rule) => rule.enabled !== false).length;
+  const aiEnabled = Boolean(config.ai?.enabled);
+  const aiMetrics = bot.lastAiMetrics;
+  const photos = bot.photos || {};
+  const resguardos = bot.resguardos || {};
+  const connected = bot.status === "connected";
+  const linkState = connected
+    ? "ok"
+    : ["connecting", "qr", "pairing", "reconnecting"].includes(bot.status)
+      ? "warn"
+      : "bad";
+
+  const account = bot.me?.name || (bot.me?.number ? `+${maskPhoneUi(bot.me.number)}` : "Conectado");
+  const nodes = [
+    {
+      label: "WhatsApp",
+      detail: connected ? account : STATUS[bot.status]?.text || bot.status,
+      state: linkState,
+      count: stats.received ?? 0,
+    },
+    {
+      label: "Reglas",
+      detail: `${activeRules} activa(s)`,
+      state: activeRules ? "ok" : "idle",
+      count: stats.ruleReplies ?? 0,
+    },
+    {
+      label: "IA",
+      detail: aiEnabled ? (aiMetrics ? `${aiMetrics.tokensPerSecond} tok/s` : "Sin llamadas") : "Apagada",
+      state: aiEnabled ? (aiMetrics ? "ok" : "warn") : "idle",
+      count: stats.aiReplies ?? 0,
+    },
+    {
+      label: "Respuesta",
+      detail: connected ? "Lista" : "En espera",
+      state: connected ? "ok" : "idle",
+      count: stats.sent ?? 0,
+    },
+    {
+      label: "Resguardos",
+      detail: resguardos.enabled
+        ? `${resguardos.stats?.openServices ?? 0} abierto(s)`
+        : "Apagado",
+      state: resguardos.enabled ? "ok" : "idle",
+      count: resguardos.stats?.services ?? 0,
+    },
+    {
+      label: "Fotos",
+      detail: photos.enabled ? `${photos.stats?.pending ?? 0} pendiente(s)` : "Apagado",
+      state: photos.enabled ? "ok" : "idle",
+      count: photos.stats?.uploaded ?? 0,
+    },
+    {
+      label: "Hoja",
+      detail: config.resguardos?.sheetId ? "Configurada" : "Sin configurar",
+      state: config.resguardos?.sheetId ? "ok" : "warn",
+      count: resguardos.stats?.pending ?? 0,
+    },
+  ];
+
+  box.innerHTML = nodes
+    .map(
+      (node) => `<div class="pipe-node ${node.state}">
+        <span class="pipe-dot"></span>
+        <div class="pipe-copy">
+          <strong>${escapeHtml(node.label)}</strong>
+          <small>${escapeHtml(node.detail)}</small>
+        </div>
+        <b>${escapeHtml(node.count)}</b>
+      </div>`,
+    )
+    .join("");
+
+  const hint = $("pipelineHint");
+  if (hint) hint.textContent = connected ? "actualizado en vivo" : "sin conexión";
+}
+
+function renderOverview(bot) {
+  if (!bot) return;
+
+  const resguardos = bot.resguardos || {};
+  const services = resguardos.services || [];
+  const pending = services.filter((service) =>
+    (service.hitos || []).some((hito) => hito.dirty),
+  );
+  const columns = [
+    {
+      label: "En curso",
+      items: services.filter((service) => service.status === "EN CURSO"),
+      empty: "Sin servicios abiertos",
+    },
+    {
+      label: "Finalizado",
+      items: services.filter((service) => service.status === "FINALIZADO"),
+      empty: "Sin finalizados",
+    },
+    {
+      label: "Incompleto",
+      items: services.filter((service) => service.status === "INCOMPLETO"),
+      empty: "Sin incompletos",
+    },
+    { label: "Pendientes", items: pending, empty: "Todo enviado", pending: true },
+  ];
+
+  const board = $("ovResguardoBoard");
+  if (board) {
+    board.innerHTML = columns
+      .map((column) => {
+        const rows = column.items.slice(0, 4).map((service) => {
+          const title = service.placa || service.cuenta || service.sender || "Servicio";
+          const hitos = (service.hitos || []).length;
+          const detail = column.pending
+            ? `${(service.hitos || []).filter((hito) => hito.dirty).length} pendiente(s)`
+            : [service.sender, hitos ? `${hitos} punto(s)` : ""].filter(Boolean).join(" · ");
+          return `<div class="kanban-item"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(
+            detail,
+          )}</small></div>`;
+        });
+        return `<div class="kanban-col">
+          <div class="kanban-head"><span>${column.label}</span><b>${column.items.length}</b></div>
+          ${rows.length ? rows.join("") : `<span class="kanban-empty">${column.empty}</span>`}
+        </div>`;
+      })
+      .join("");
+  }
+
+  const resguardoBadge = $("ovResguardosBadge");
+  if (resguardoBadge) {
+    resguardoBadge.textContent = resguardos.enabled ? "Activo" : "Apagado";
+    resguardoBadge.className = `badge ${resguardos.enabled ? "ok" : ""}`;
+  }
+
+  const photos = bot.photos || {};
+  const photoBadge = $("ovPhotosBadge");
+  if (photoBadge) {
+    photoBadge.textContent = photos.enabled ? "Activo" : "Apagado";
+    photoBadge.className = `badge ${photos.enabled ? "ok" : ""}`;
+  }
+  const photoBox = $("ovPhotos");
+  if (photoBox) {
+    photoBox.innerHTML = [
+      ["Subidas", photos.stats?.uploaded ?? 0],
+      ["Pendientes", photos.stats?.pending ?? 0],
+      ["Lotes", photos.stats?.batches ?? 0],
+      ["Errores", photos.stats?.failed ?? 0],
+    ]
+      .map(
+        ([label, value]) =>
+          `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(
+            value,
+          )}</strong></div>`,
+      )
+      .join("");
+  }
+
+  const metrics = bot.lastAiMetrics;
+  const aiBadge = $("ovAiBadge");
+  if (aiBadge) {
+    aiBadge.textContent = state.config?.ai?.enabled ? "Activa" : "Apagada";
+    aiBadge.className = `badge ${state.config?.ai?.enabled ? "ok" : ""}`;
+  }
+  const aiBox = $("ovAi");
+  if (aiBox) {
+    aiBox.innerHTML = [
+      ["Modelo", state.config?.ai?.model || "—"],
+      ["Latencia", metrics ? `${(metrics.totalMs / 1000).toFixed(1)} s` : "—"],
+      ["Tok/s", metrics?.tokensPerSecond ?? "—"],
+      ["Respuestas", bot.stats?.aiReplies ?? 0],
+    ]
+      .map(
+        ([label, value]) =>
+          `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(
+            value,
+          )}</strong></div>`,
+      )
+      .join("");
+  }
+
+  const uptime = state.bootedAt
+    ? Math.floor((Date.now() - state.bootedAt) / 1000)
+    : state.app?.uptime || 0;
+  const last = state.activity.summary?.lastAt;
+  const health = $("ovHealth");
+  if (health) {
+    health.innerHTML = [
+      ["Uptime", formatUptime(uptime)],
+      ["Última actividad", last ? formatAgo(last) : "—"],
+      ["Cola", `${bot.queuedChats ?? 0} chat(s)`],
+      ["Errores", bot.stats?.errors ?? 0],
+    ]
+      .map(
+        ([label, value]) =>
+          `<div class="health-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(
+            value,
+          )}</strong></div>`,
+      )
+      .join("");
+  }
+  const healthBadge = $("ovHealthBadge");
+  if (healthBadge) {
+    const stable = bot.status === "connected";
+    healthBadge.textContent = stable ? "Estable" : "Atención";
+    healthBadge.className = `badge ${stable ? "ok" : "warn"}`;
+  }
 }
 
 async function copyText(text, message = "Copiado") {
@@ -1687,6 +2083,13 @@ function connectEvents() {
       /* ignorado */
     }
   });
+  source.addEventListener("activity", (event) => {
+    try {
+      applyActivity(JSON.parse(event.data));
+    } catch {
+      /* ignorado */
+    }
+  });
 }
 
 function showTab(name) {
@@ -2112,6 +2515,22 @@ function bindEvents() {
     }
   });
 
+  $("activityFilters").addEventListener("click", (event) => {
+    const chip = event.target.closest("button[data-filter]");
+    if (!chip) return;
+    state.activity.filter = chip.dataset.filter;
+    renderActivity();
+  });
+
+  $("btnActivityPause").addEventListener("click", (event) => {
+    state.activity.paused = !state.activity.paused;
+    event.currentTarget.textContent = state.activity.paused ? "Reanudar" : "Pausar";
+    event.currentTarget.classList.toggle("warn", state.activity.paused);
+    if (!state.activity.paused) {
+      loadActivity().catch((error) => toast(error.message, "error"));
+    }
+  });
+
   window.addEventListener("online", () => toast("Conexión restablecida", "ok"));
   window.addEventListener("offline", () => toast("Sin conexión a internet", "error"));
 }
@@ -2129,15 +2548,20 @@ async function init() {
     state.lastUpdate = data.lastUpdate;
 
     $("appVersion").textContent = `v${data.app.version} · Node ${data.app.node}`;
+    state.bootedAt = Date.now() - Number(data.app.uptime || 0) * 1000;
     renderConfig();
     applyBotState(data.bot);
+    if (data.activity) state.activity.summary = data.activity;
 
     await loadChats();
+    await loadActivity().catch(() => {});
     loadLogs().catch(() => {});
     await refreshSecurity();
   } catch (error) {
     toast(`No se pudo cargar el estado: ${error.message}`, "error");
   }
+
+  setInterval(renderUptime, 30_000);
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

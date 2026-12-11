@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { AiClient } from "./ai.js";
+import { createActivity } from "./activity.js";
 import { ChatStore } from "./chat-store.js";
 import { DATA_DIR, ROOT_DIR, loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
@@ -16,6 +17,15 @@ const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")
 async function main() {
   const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
   logger.info(`Bot WhatsApp ${pkg.version} iniciando...`);
+
+  const activity = createActivity({ logger });
+  activity.add({
+    type: "system",
+    stage: "system",
+    level: "info",
+    title: "Bot iniciado",
+    detail: `Versión ${pkg.version} · Node ${process.version}`,
+  });
 
   try {
     await bootGuard(logger);
@@ -41,6 +51,7 @@ async function main() {
     logger,
     chatStore: store,
     ai,
+    activity,
   });
   const updates = new Updates({ logger });
   const attachmentsDir = path.join(DATA_DIR, "adjuntos");
@@ -65,10 +76,12 @@ async function main() {
     resolveName: (jid) =>
       jid.endsWith("@g.us") ? bot.resolveGroupName(jid) : store.nameFor(jid),
     onLog: (level, message) => bot.emitLog(level, message),
+    onActivity: (event) => activity.add(event),
     countryCode: config.scheduler?.countryCode || "",
   });
   await scheduler.load();
   scheduler.start();
+  activity.startTailers(DATA_DIR);
 
   const { app } = createServer({
     config,
@@ -80,6 +93,7 @@ async function main() {
     scheduler,
     security,
     attachmentsDir,
+    activity,
     onConfigChange: (next) => {
       bot.setConfig(next);
       ai.setConfig(next);
@@ -95,6 +109,13 @@ async function main() {
 
   const server = app.listen(port, host, () => {
     logger.info(`Interfaz disponible en http://${host}:${port}`);
+    activity.add({
+      type: "system",
+      stage: "system",
+      level: "ok",
+      title: "Interfaz lista",
+      detail: `http://${host}:${port}`,
+    });
     setTimeout(() => markHealthy(), 15000).unref?.();
 
     if (bot.hasSession()) {

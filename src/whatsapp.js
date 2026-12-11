@@ -10,6 +10,7 @@ import makeWASocket, {
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
+import { maskChat, maskPhone } from "./activity.js";
 import { createLogger } from "./logger.js";
 import { PhotoArchive } from "./photo-archive.js";
 import { ResguardoReports } from "./resguardo-reports.js";
@@ -121,7 +122,7 @@ function inQuietHours(quietHours) {
 }
 
 export class WhatsAppBot extends EventEmitter {
-  constructor({ config, dataDir, logger, chatStore, ai }) {
+  constructor({ config, dataDir, logger, chatStore, ai, activity = null }) {
     super();
     this.config = config;
     this.dataDir = dataDir;
@@ -129,6 +130,7 @@ export class WhatsAppBot extends EventEmitter {
     this.logger = logger;
     this.chatStore = chatStore;
     this.ai = ai;
+    this.activity = activity;
     this.waLogger = createLogger({
       level: process.env.BAILEYS_LOG_LEVEL || "warn",
       history: logger.history,
@@ -304,6 +306,13 @@ export class WhatsAppBot extends EventEmitter {
     this.connecting = true;
     this.stopped = false;
     this.status = "connecting";
+    this.activity?.add({
+      type: "connection",
+      stage: "system",
+      level: "info",
+      title: "Conectando con WhatsApp",
+      detail: "Abriendo la sesión",
+    });
     this.error = null;
     this.qr = null;
     this.pairingCode = null;
@@ -594,6 +603,15 @@ export class WhatsAppBot extends EventEmitter {
       this.logger.info(
         `WhatsApp conectado${this.me?.id ? ` como ${phoneFromJid(this.me.id) || this.me.id}` : ""}`,
       );
+      this.activity?.add({
+        type: "connection",
+        stage: "system",
+        level: "ok",
+        title: "WhatsApp conectado",
+        detail: this.me?.id
+          ? `Cuenta ${maskPhone(phoneFromJid(this.me.id) || this.me.id)}`
+          : "Cuenta vinculada",
+      });
       this.photoArchive
         .flushAll()
         .catch((error) =>
@@ -642,6 +660,20 @@ export class WhatsAppBot extends EventEmitter {
         this.logger.warn(this.error);
         this.scheduleReconnect();
       }
+
+      const labels = {
+        logged_out: ["error", "Sesión desvinculada", "Se cerró desde el teléfono"],
+        conflict: ["error", "Sesión en otro dispositivo", "WhatsApp abrió la sesión en otro equipo"],
+        failed: ["error", "WhatsApp rechazó la conexión", this.error],
+        reconnecting: ["warn", "Conexión perdida", this.error],
+        disconnected: ["info", "Bot detenido", "WhatsApp desconectado"],
+      };
+      const [level, title, detail] = labels[this.status] || [
+        "warn",
+        "Conexión cerrada",
+        this.error,
+      ];
+      this.activity?.add({ type: "connection", stage: "system", level, title, detail });
 
       this.emitState();
     }
@@ -695,6 +727,13 @@ export class WhatsAppBot extends EventEmitter {
     this.error = null;
     this.startedAt = null;
     this.logger.info("Sesión de WhatsApp desvinculada");
+    this.activity?.add({
+      type: "connection",
+      stage: "system",
+      level: "info",
+      title: "WhatsApp desvinculado",
+      detail: "Sesión eliminada",
+    });
     this.emitState();
     return this.snapshot();
   }
@@ -727,6 +766,14 @@ export class WhatsAppBot extends EventEmitter {
     } catch {
       /* ignorado */
     }
+
+    this.activity?.add({
+      type: "connection",
+      stage: "system",
+      level: "info",
+      title: "Bot detenido",
+      detail: "WhatsApp desconectado",
+    });
 
     this.emitState();
     return this.snapshot();
@@ -920,6 +967,15 @@ export class WhatsAppBot extends EventEmitter {
       return;
     }
 
+    this.activity?.add({
+      type: "whatsapp",
+      stage: "whatsapp",
+      level: "info",
+      title: "Mensaje recibido",
+      detail: maskChat(chatName, jid),
+      meta: { group: isGroupJid(jid), media: Boolean(imageMessage) },
+    });
+
     if (text) {
       this.enqueue(jid, { text, message, pushName: message.pushName });
     }
@@ -995,6 +1051,16 @@ export class WhatsAppBot extends EventEmitter {
         source = "ai";
         this.stats.aiReplies += 1;
         this.lastAiMetrics = result.metrics;
+        this.activity?.add({
+          type: "ai",
+          stage: "ai",
+          level: "ok",
+          title: "IA respondió",
+          detail: `${maskChat(name, jid)} · ${result.metrics.tokensPerSecond} tok/s · ${(
+            result.metrics.totalMs / 1000
+          ).toFixed(1)} s`,
+          meta: { model: result.model, ...result.metrics },
+        });
         this.emitLog(
           "info",
           `IA respondió a ${name || jid} (${result.metrics.tokensPerSecond} tok/s)`,
@@ -1003,6 +1069,13 @@ export class WhatsAppBot extends EventEmitter {
         this.stats.errors += 1;
         this.logger.warn(`IA no disponible: ${error.message}`);
         this.emitLog("warn", `IA no disponible: ${error.message}`);
+        this.activity?.add({
+          type: "ai",
+          stage: "ai",
+          level: "error",
+          title: "IA no disponible",
+          detail: String(error.message || "").slice(0, 160),
+        });
       }
       if (!reply && rule) {
         reply = applyTemplate(rule.response, { name, text });
@@ -1018,7 +1091,26 @@ export class WhatsAppBot extends EventEmitter {
     }
     if (!reply) return;
 
+    const sourceLabel = source === "ai" ? "IA" : source === "rule" ? "Regla" : "Automática";
     await this.sendText(jid, reply, { source });
+    if (source === "rule" && rule) {
+      this.activity?.add({
+        type: "rules",
+        stage: "rules",
+        level: "info",
+        title: "Regla aplicada",
+        detail: maskChat(name, jid),
+        meta: { rule: rule.id || null },
+      });
+    }
+    this.activity?.add({
+      type: "reply",
+      stage: "whatsapp",
+      level: "ok",
+      title: "Respuesta enviada",
+      detail: `${maskChat(name, jid)} · ${sourceLabel}`,
+      meta: { source },
+    });
     if (source === "rule") this.stats.ruleReplies += 1;
   }
 
@@ -1090,6 +1182,17 @@ export class WhatsAppBot extends EventEmitter {
       sender: "bot",
     });
     this.emit("chat", { jid });
+
+    if (source === "manual") {
+      this.activity?.add({
+        type: "reply",
+        stage: "whatsapp",
+        level: "ok",
+        title: "Mensaje enviado",
+        detail: maskChat(this.chatStore?.nameFor?.(jid), jid),
+        meta: { source },
+      });
+    }
 
     return {
       id: sent?.key?.id ?? null,
