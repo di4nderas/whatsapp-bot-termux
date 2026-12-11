@@ -19,7 +19,16 @@
           <small id="appVersion">local</small>
         </div>
       </div>
-      <button id="statusPill" class="pill idle">Desconectado</button>
+      <button id="topbarStatus" class="topbar-status" type="button" title="Ver Estado">
+        <span class="topbar-stat topbar-event">
+          <span id="topbarDot" class="topbar-dot idle"></span>
+          <span id="topbarLastEvent">Sin actividad todavía</span>
+        </span>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <span class="topbar-stat">Pendientes <strong id="topbarPending">—</strong></span>
+        <span class="topbar-sep" aria-hidden="true"></span>
+        <span class="topbar-stat">Resguardos en curso <strong id="topbarOpen">—</strong></span>
+      </button>
     </header>
 
     <main>

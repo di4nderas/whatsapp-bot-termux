@@ -257,8 +257,8 @@ function applyBotState(bot) {
 
   const info = STATUS[bot.status] || { text: bot.status, cls: "idle" };
 
-  $("statusPill").textContent = info.text;
-  $("statusPill").className = `pill ${info.cls === "idle" ? "" : info.cls}`;
+  const topbarDot = $("topbarDot");
+  if (topbarDot) topbarDot.className = `topbar-dot ${info.cls}`;
 
   $("statusBadge").textContent = info.text;
   $("statusBadge").className = `badge ${info.cls}`;
@@ -1183,6 +1183,28 @@ function renderHeroStrip(bot) {
 
   const queueElement = $("heroQueue");
   if (queueElement) queueElement.textContent = `${bot?.queuedChats ?? 0} chat(s)`;
+
+  const topbarEvent = $("topbarLastEvent");
+  if (topbarEvent) {
+    const item = state.activity.items[0];
+    topbarEvent.textContent = item
+      ? `${item.title} · ${formatAgo(item.at)}`
+      : "Sin actividad todavía";
+  }
+
+  const topbarPending = $("topbarPending");
+  if (topbarPending) {
+    topbarPending.textContent = String(pending);
+    topbarPending.classList.toggle("alert", pending > 0);
+  }
+
+  const topbarOpen = $("topbarOpen");
+  if (topbarOpen) {
+    const openServices =
+      bot?.resguardos?.stats?.openServices ??
+      (bot?.resguardos?.services || []).filter((service) => !service.closed).length;
+    topbarOpen.textContent = String(openServices);
+  }
 }
 
 function renderOverview(bot) {
@@ -2230,7 +2252,7 @@ function bindEvents() {
   for (const button of document.querySelectorAll(".bottomnav button")) {
     button.addEventListener("click", () => showTab(button.dataset.tab));
   }
-  $("statusPill").addEventListener("click", () => showTab("estado"));
+  $("topbarStatus")?.addEventListener("click", () => showTab("estado"));
 
   $("btnShowQr").addEventListener("click", () => showQrMode());
   $("btnShowPairing").addEventListener("click", () => setLinkMode("pairing"));

@@ -105,6 +105,90 @@ body {
   color: var(--danger);
 }
 
+.topbar-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline: auto;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topbar-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.topbar-event {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-stat strong {
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-stat strong.alert {
+  color: var(--warn);
+}
+
+.topbar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+.topbar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+
+.topbar-dot.ok {
+  background: var(--wa);
+  box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.15);
+  animation: topbar-pulse 2.2s ease-in-out infinite;
+}
+
+.topbar-dot.warn {
+  background: var(--warn);
+}
+
+.topbar-dot.bad,
+.topbar-dot.idle {
+  background: #5b6b76;
+}
+
+@keyframes topbar-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.15);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(37, 211, 102, 0.05);
+  }
+}
+
+@media (max-width: 959px) {
+  .topbar-status {
+    display: none;
+  }
+}
+
 main {
   width: 100%;
   max-width: 1360px;
