@@ -65,7 +65,7 @@
           </div>
         </div>
 
-        <div class="card hidden" id="pairingCard">
+        <div class="card hidden pairing-card" id="pairingCard">
           <div class="card-head">
             <h2>Vincular con código</h2>
             <button id="btnPairingQr" class="btn small" type="button">Usar QR</button>
@@ -100,7 +100,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div class="card kpi-card">
           <div class="card-head">
             <h2>Resumen</h2>
             <span id="kpiWindow" class="muted small">desde el arranque</span>
@@ -109,7 +109,7 @@
           <div id="sparkline" class="sparkline"></div>
         </div>
 
-        <div class="card">
+        <div class="card pipeline-card">
           <div class="card-head">
             <h2>Flujo en vivo</h2>
             <span id="pipelineHint" class="muted small">—</span>
@@ -117,19 +117,24 @@
           <div id="pipeline" class="pipeline"></div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <h2>Actividad</h2>
-            <div class="row gap">
-              <span id="activityCount" class="muted small"></span>
-              <button id="btnActivityPause" class="btn small" type="button">Pausar</button>
+        <div class="card activity-card">
+          <div class="term-bar">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="term-title">actividad.log — sesión actual</span>
+            <div class="term-actions">
+              <span id="activityCount" class="term-count"></span>
+              <button id="btnActivityPause" class="btn small term-btn" type="button">pausar</button>
             </div>
           </div>
-          <div id="activityFilters" class="filters"></div>
-          <div id="activityList" class="activity-list"></div>
+          <div id="activityFilters" class="filters term-filters"></div>
+          <div id="activityList" class="activity-list term-body"></div>
+          <div class="term-foot">
+            <span id="termStatus">monitor en vivo</span>
+            <span class="term-cursor" aria-hidden="true"></span>
+          </div>
         </div>
 
-        <div class="card">
+        <div class="card resguardo-card">
           <div class="card-head">
             <h2>Resguardos</h2>
             <span id="ovResguardosBadge" class="badge">—</span>
@@ -137,24 +142,23 @@
           <div id="ovResguardoBoard" class="kanban"></div>
         </div>
 
-        <div class="grid2">
-          <div class="card">
-            <div class="card-head">
-              <h2>Fotos</h2>
-              <span id="ovPhotosBadge" class="badge">—</span>
-            </div>
-            <div id="ovPhotos" class="stats mini"></div>
+        <div class="card photos-card">
+          <div class="card-head">
+            <h2>Fotos</h2>
+            <span id="ovPhotosBadge" class="badge">—</span>
           </div>
-          <div class="card">
-            <div class="card-head">
-              <h2>IA local</h2>
-              <span id="ovAiBadge" class="badge">—</span>
-            </div>
-            <div id="ovAi" class="stats mini"></div>
-          </div>
+          <div id="ovPhotos" class="stats mini"></div>
         </div>
 
-        <div class="card">
+        <div class="card ai-card">
+          <div class="card-head">
+            <h2>IA local</h2>
+            <span id="ovAiBadge" class="badge">—</span>
+          </div>
+          <div id="ovAi" class="stats mini"></div>
+        </div>
+
+        <div class="card health-card">
           <div class="card-head">
             <h2>Salud</h2>
             <span id="ovHealthBadge" class="badge">—</span>

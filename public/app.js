@@ -96,6 +96,25 @@ const ACTIVITY_TYPES = {
   system: ["scheduled", "connection", "system"],
 };
 
+const ACTIVITY_LEVEL_CODE = {
+  info: "INFO",
+  ok: "OK",
+  warn: "WARN",
+  error: "ERR",
+};
+
+const ACTIVITY_TYPE_CODE = {
+  whatsapp: "msg",
+  rules: "rule",
+  ai: "ai",
+  reply: "send",
+  photo: "pic",
+  resguardo: "res",
+  scheduled: "cron",
+  connection: "link",
+  system: "sys",
+};
+
 let lastActivityAt = Date.now();
 let lastPingAt = 0;
 let idleTimer = null;
@@ -279,6 +298,7 @@ function applyBotState(bot) {
   }
 
   const active = ["connecting", "qr", "pairing", "connected", "reconnecting"].includes(bot.status);
+  $("linkModeActions").classList.toggle("hidden", bot.status === "connected");
   $("btnShowQr").disabled = bot.status === "connected";
   $("btnShowPairing").disabled = bot.status === "connected";
   $("btnDisconnect").disabled = !active;
@@ -841,22 +861,6 @@ function renderResguardoStatus(resguardos) {
     .join("");
 }
 
-function activityIcon(type) {
-  const paths = {
-    whatsapp: '<path d="M4 5h16v11H8l-4 3z"/>',
-    rules: '<path d="M4 6h16M4 12h10M4 18h7"/>',
-    ai: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/>',
-    reply: '<path d="M4 12l16-8v16z"/>',
-    photo:
-      '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M4 16l4-4 3 3 3-3 6 5"/>',
-    resguardo: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5"/><path d="M10 13l2 2 3-4"/>',
-    scheduled: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
-    connection: '<path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/>',
-    system: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-  };
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[type] || paths.system}</svg>`;
-}
-
 function formatAgo(iso) {
   const time = new Date(iso).getTime();
   if (!Number.isFinite(time)) return "";
@@ -917,30 +921,36 @@ function renderActivity() {
   renderActivityFilters();
   const items = state.activity.items.filter(activityMatches).slice(0, 120);
   const count = $("activityCount");
-  if (count) count.textContent = `${state.activity.items.length} evento(s) · sesión actual`;
+  if (count) count.textContent = `${items.length} línea${items.length === 1 ? "" : "s"}`;
 
   if (!items.length) {
-    box.innerHTML = '<p class="act-empty">Sin actividad todavía. Los eventos aparecerán aquí.</p>';
+    box.innerHTML = `<div class="term-empty"><span class="term-prompt">$</span> sin actividad todavía…<span class="term-cursor" aria-hidden="true"></span></div>`;
     return;
   }
 
   box.innerHTML = items
     .map((item) => {
       const when = new Date(item.at);
-      const title = Number.isNaN(when.getTime())
-        ? ""
-        : when.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" });
-      return `<div class="act-item ${escapeHtml(item.level)}">
-        <span class="act-icon">${activityIcon(item.type)}</span>
-        <div class="act-body">
-          <div class="act-title">
-            <span>${escapeHtml(item.title)}</span>
-            <time datetime="${escapeHtml(item.at)}" title="${escapeHtml(title)}">${formatAgo(
-              item.at,
-            )}</time>
-          </div>
-          ${item.detail ? `<div class="act-detail">${escapeHtml(item.detail)}</div>` : ""}
-        </div>
+      const valid = !Number.isNaN(when.getTime());
+      const time = valid
+        ? `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(
+            2,
+            "0",
+          )}:${String(when.getSeconds()).padStart(2, "0")}`
+        : "--:--:--";
+      const full = valid
+        ? when.toLocaleString("es-ES", { dateStyle: "short", timeStyle: "medium" })
+        : "";
+      const level = ACTIVITY_LEVEL_CODE[item.level] || ACTIVITY_LEVEL_CODE.info;
+      const type = ACTIVITY_TYPE_CODE[item.type] || ACTIVITY_TYPE_CODE.system;
+      return `<div class="term-line ${escapeHtml(item.level)}">
+        <span class="term-prompt" aria-hidden="true">$</span>
+        <time class="term-time" datetime="${escapeHtml(item.at)}" title="${escapeHtml(full)}">${time}</time>
+        <span class="term-level">${level}</span>
+        <span class="term-type">${type}</span>
+        <span class="term-msg"><b>${escapeHtml(item.title)}</b>${
+          item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""
+        }</span>
       </div>`;
     })
     .join("");
@@ -1152,7 +1162,7 @@ function renderOverview(bot) {
   if (photoBox) {
     photoBox.innerHTML = [
       ["Subidas", photos.stats?.uploaded ?? 0],
-      ["Pendientes", photos.stats?.pending ?? 0],
+      ["Pend.", photos.stats?.pending ?? 0],
       ["Lotes", photos.stats?.batches ?? 0],
       ["Errores", photos.stats?.failed ?? 0],
     ]
@@ -1175,9 +1185,9 @@ function renderOverview(bot) {
   if (aiBox) {
     aiBox.innerHTML = [
       ["Modelo", state.config?.ai?.model || "—"],
-      ["Latencia", metrics ? `${(metrics.totalMs / 1000).toFixed(1)} s` : "—"],
+      ["Lat.", metrics ? `${(metrics.totalMs / 1000).toFixed(1)} s` : "—"],
       ["Tok/s", metrics?.tokensPerSecond ?? "—"],
-      ["Respuestas", bot.stats?.aiReplies ?? 0],
+      ["Resp.", bot.stats?.aiReplies ?? 0],
     ]
       .map(
         ([label, value]) =>
@@ -2524,8 +2534,11 @@ function bindEvents() {
 
   $("btnActivityPause").addEventListener("click", (event) => {
     state.activity.paused = !state.activity.paused;
-    event.currentTarget.textContent = state.activity.paused ? "Reanudar" : "Pausar";
+    event.currentTarget.textContent = state.activity.paused ? "reanudar" : "pausar";
     event.currentTarget.classList.toggle("warn", state.activity.paused);
+    document.querySelector(".activity-card")?.classList.toggle("is-paused", state.activity.paused);
+    const status = $("termStatus");
+    if (status) status.textContent = state.activity.paused ? "pausado" : "monitor en vivo";
     if (!state.activity.paused) {
       loadActivity().catch((error) => toast(error.message, "error"));
     }
