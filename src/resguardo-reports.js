@@ -39,6 +39,13 @@ function plateKey(value) {
   return String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/** Extrae solo la placa (p. ej. "f9i-766") ignorando texto extra del mensaje. */
+function plateToken(value) {
+  const text = String(value ?? "").trim();
+  const match = text.match(/[A-Za-z0-9]{3}[- ]?\d{3}/);
+  return match ? match[0] : text;
+}
+
 function extensionFor(mime) {
   const type = String(mime || "").toLowerCase();
   if (type.includes("png")) return "png";
@@ -477,9 +484,10 @@ export class ResguardoReports {
 
   applyParsedToHito(service, hito, parsed) {
     const fields = parsed.fields || {};
+    const placaLimpia = fields.placa ? plateToken(fields.placa) : "";
     const serviceFields = {
       cuenta: fields.cuenta,
-      placa: fields.placa,
+      placa: placaLimpia,
       cabinero: fields.cabinero,
       libre: fields.libre,
       copiloto: fields.copiloto,
@@ -494,7 +502,7 @@ export class ResguardoReports {
     const hitoFields = {
       fecha: fields.fecha,
       cuenta: fields.cuenta || service.cuenta,
-      placa: fields.placa || service.placa,
+      placa: placaLimpia || service.placa,
       cabinero: fields.cabinero || service.cabinero,
       libre: fields.libre,
       copiloto: fields.copiloto,
@@ -518,7 +526,12 @@ export class ResguardoReports {
 
   identityChanged(service, parsed) {
     const fields = parsed.fields || {};
-    if (fields.placa && service.placa && plateKey(fields.placa) !== plateKey(service.placa)) return true;
+    if (
+      fields.placa &&
+      service.placa &&
+      plateKey(plateToken(fields.placa)) !== plateKey(plateToken(service.placa))
+    )
+      return true;
     if (
       fields.cuenta &&
       service.cuenta &&
@@ -719,6 +732,12 @@ export class ResguardoReports {
       throw error;
     }
 
+    // Mientras la foto se subía pudo abrirse el servicio (p. ej. por el
+    // caption procesado en paralelo): se reutiliza en vez de crear otro.
+    if (!service || service.closed) {
+      service = this.openByKey.get(key) || null;
+      if (service?.closed) service = null;
+    }
     if (!service) {
       service = this.createService({ jid, group, senderJid, senderName, timestampMs });
     }
