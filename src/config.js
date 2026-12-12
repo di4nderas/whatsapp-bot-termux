@@ -152,6 +152,7 @@ export function normalizeConfig(raw, defaults) {
   const access = merged.access || {};
   const photos = merged.photos || {};
   const resguardos = merged.resguardos || {};
+  const asistencia = merged.asistencia || {};
   const updates = merged.updates || {};
   const scheduler = merged.scheduler || {};
 
@@ -222,6 +223,18 @@ export function normalizeConfig(raw, defaults) {
       googleModel:
         asString(resguardos.googleModel, "gemini-3.5-flash-lite", 120).trim() ||
         "gemini-3.5-flash-lite",
+    },
+    asistencia: {
+      enabled: asBoolean(asistencia.enabled, false),
+      numbers: asString(asistencia.numbers, "", 2000),
+      windowMinutes: Math.round(asNumber(asistencia.windowMinutes, 30, 5, 1440)),
+      aiContingency: asBoolean(asistencia.aiContingency, true),
+      telegramToken: asString(asistencia.telegramToken, "", 240).trim(),
+      telegramChatId: asString(asistencia.telegramChatId, "", 120).trim(),
+      sheetId: asString(asistencia.sheetId, "", 240).trim(),
+      sheetName: asString(asistencia.sheetName, "Asistencia", 120).trim() || "Asistencia",
+      webhookUrl: asString(asistencia.webhookUrl, "", 800).trim(),
+      webhookSecret: asString(asistencia.webhookSecret, "", 240).trim(),
     },
     updates: {
       autoCheck: asBoolean(updates.autoCheck, true),

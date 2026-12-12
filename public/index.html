@@ -795,6 +795,113 @@
         </div>
       </section>
 
+      <section class="view hidden" id="view-asistencia">
+        <div class="card">
+          <div class="card-head">
+            <h2>Asistencia</h2>
+            <span id="asistenciaBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            Un número autorizado le escribe al bot por chat directo con texto de
+            llegada/salida, una foto y/o su ubicación. Todo queda en un registro
+            por persona y día: la foto va a Telegram y la fila a Google Sheets.
+            Si el texto no trae palabras claras de entrada/salida, lo interpreta
+            la IA local como contingencia.
+          </p>
+          <label class="check">
+            <input id="asistenciaEnabled" type="checkbox" /> Activar registro de asistencia
+          </label>
+          <label>
+            Números autorizados (uno por línea, con código de país)
+            <textarea id="asistenciaNumbers" rows="3" placeholder="51987654321"></textarea>
+          </label>
+          <div class="grid2">
+            <label>
+              Margen para unir mensajes (minutos)
+              <input id="asistenciaWindowMinutes" type="number" min="5" max="1440" step="5" />
+            </label>
+            <label class="check">
+              <input id="asistenciaAiContingency" type="checkbox" /> Usar IA si el texto no es claro
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Telegram de Asistencia</h2>
+          <label>
+            Token del bot de Telegram
+            <input id="asistenciaTelegramToken" type="password" placeholder="123456:AA…" autocomplete="off" />
+          </label>
+          <label class="check">
+            <input id="asistenciaShowToken" type="checkbox" /> Mostrar token
+          </label>
+          <label>
+            Chat ID destino
+            <input id="asistenciaTelegramChatId" placeholder="-1001234567890" />
+          </label>
+          <div class="row gap wrap">
+            <button id="btnDetectAsistenciaTelegramChats" class="btn small" type="button">
+              Detectar chats
+            </button>
+            <button id="btnTestAsistenciaTelegram" class="btn small" type="button">
+              Probar Telegram
+            </button>
+          </div>
+          <div id="asistenciaTelegramChats" class="photo-chat-list"></div>
+          <pre id="asistenciaTelegramResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Hoja de Google de Asistencia</h2>
+          <label>
+            URL del webhook (Apps Script)
+            <input id="asistenciaWebhookUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" />
+          </label>
+          <label>
+            Clave secreta del webhook
+            <input id="asistenciaWebhookSecret" type="text" placeholder="Pega la misma clave en el Apps Script" />
+          </label>
+          <div class="grid2">
+            <label>
+              ID de la hoja de Google
+              <input id="asistenciaSheetId" placeholder="Opcional si el script ya lo guarda" />
+            </label>
+            <label>
+              Nombre de la pestaña
+              <input id="asistenciaSheetName" placeholder="Asistencia" />
+            </label>
+          </div>
+          <div class="row gap wrap">
+            <button id="btnGenerateAsistenciaSecret" class="btn small" type="button">
+              Generar clave
+            </button>
+            <button id="btnTestAsistenciaWebhook" class="btn small" type="button">
+              Probar webhook
+            </button>
+          </div>
+          <pre id="asistenciaWebhookResult" class="output hidden"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Estado de asistencia</h2>
+            <div class="row gap">
+              <button id="btnAsistenciaDiagnostico" class="btn small" type="button">Diagnóstico</button>
+              <button id="btnFlushAsistencia" class="btn small" type="button">Enviar pendientes</button>
+            </div>
+          </div>
+          <div id="asistenciaStatus" class="stats"></div>
+          <div id="asistenciaList" class="photo-batch-list"></div>
+          <pre id="asistenciaDiagnostico" class="photo-diagnostico hidden"></pre>
+        </div>
+
+        <div class="row gap wrap">
+          <button id="btnSaveAsistencia" class="btn primary" type="button">
+            Guardar configuración de asistencia
+          </button>
+        </div>
+      </section>
+
       <section class="view hidden" id="view-ajustes">
         <div class="card">
           <h2>Respuestas</h2>
@@ -959,6 +1066,7 @@
       <button data-tab="ajustes">Ajustes</button>
       <button data-tab="actualizaciones">Updates</button>
       <button data-tab="resguardos">Resguardos</button>
+      <button data-tab="asistencia">Asistencia</button>
       <button data-tab="registro">Log</button>
     </nav>
 

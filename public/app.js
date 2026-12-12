@@ -93,7 +93,7 @@ const ACTIVITY_TYPES = {
   messages: ["whatsapp", "rules", "ai", "reply"],
   photos: ["photo"],
   resguardos: ["resguardo"],
-  system: ["scheduled", "connection", "system"],
+  system: ["scheduled", "connection", "system", "asistencia"],
 };
 
 const ACTIVITY_LEVEL_CODE = {
@@ -113,6 +113,7 @@ const ACTIVITY_TYPE_CODE = {
   scheduled: "cron",
   connection: "link",
   system: "sys",
+  asistencia: "asi",
 };
 
 let stepupPromise = null;
@@ -331,6 +332,7 @@ function applyBotState(bot) {
 
   renderPhotosStatus(bot.photos);
   renderResguardoStatus(bot.resguardos);
+  renderAsistenciaStatus(bot.asistencia);
   renderPipeline(bot);
   renderOverview(bot);
   renderUptime();
@@ -424,6 +426,19 @@ function renderConfig() {
   $("resguardosShowGoogleKey").checked = false;
   $("resguardosGoogleApiKey").type = "password";
 
+  $("asistenciaEnabled").checked = Boolean(config.asistencia?.enabled);
+  $("asistenciaNumbers").value = config.asistencia?.numbers || "";
+  $("asistenciaWindowMinutes").value = config.asistencia?.windowMinutes ?? 30;
+  $("asistenciaAiContingency").checked = config.asistencia?.aiContingency !== false;
+  $("asistenciaTelegramToken").value = config.asistencia?.telegramToken || "";
+  $("asistenciaTelegramChatId").value = config.asistencia?.telegramChatId || "";
+  $("asistenciaSheetId").value = config.asistencia?.sheetId || "";
+  $("asistenciaSheetName").value = config.asistencia?.sheetName || "Asistencia";
+  $("asistenciaWebhookUrl").value = config.asistencia?.webhookUrl || "";
+  $("asistenciaWebhookSecret").value = config.asistencia?.webhookSecret || "";
+  $("asistenciaShowToken").checked = false;
+  $("asistenciaTelegramToken").type = "password";
+
   renderPhotoHeaders();
   renderRules();
   renderLastUpdate();
@@ -507,6 +522,19 @@ function collectConfig() {
       googleAiEnabled: $("resguardosGoogleAiEnabled").checked,
       googleApiKey: $("resguardosGoogleApiKey").value.trim(),
       googleModel: $("resguardosGoogleModel").value.trim() || "gemini-3.5-flash-lite",
+    },
+    asistencia: {
+      ...(base.asistencia || {}),
+      enabled: $("asistenciaEnabled").checked,
+      numbers: $("asistenciaNumbers").value,
+      windowMinutes: Number($("asistenciaWindowMinutes").value) || 30,
+      aiContingency: $("asistenciaAiContingency").checked,
+      telegramToken: $("asistenciaTelegramToken").value.trim(),
+      telegramChatId: $("asistenciaTelegramChatId").value.trim(),
+      sheetId: $("asistenciaSheetId").value.trim(),
+      sheetName: $("asistenciaSheetName").value.trim() || "Asistencia",
+      webhookUrl: $("asistenciaWebhookUrl").value.trim(),
+      webhookSecret: $("asistenciaWebhookSecret").value.trim(),
     },
   };
 }
@@ -844,6 +872,161 @@ function renderResguardoStatus(resguardos) {
       </div>`;
     })
     .join("");
+}
+
+function renderAsistenciaStatus(asistencia) {
+  const badge = $("asistenciaBadge");
+  if (!badge) return;
+
+  const enabled = Boolean(asistencia?.enabled);
+  badge.textContent = enabled ? "Activo" : "Apagado";
+  badge.className = `badge ${enabled ? "ok" : ""}`;
+
+  const stats = asistencia?.stats || {};
+  const records = asistencia?.records || [];
+  $("asistenciaStatus").innerHTML = [
+    ["Registros hoy", stats.records ?? 0],
+    ["Entradas", stats.entries ?? 0],
+    ["Salidas", stats.exits ?? 0],
+    ["Pendientes", stats.pending ?? 0],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
+    )
+    .join("");
+
+  const list = $("asistenciaList");
+  if (!list) return;
+  if (!records.length) {
+    list.innerHTML = '<p class="muted small">Sin registros de asistencia hoy.</p>';
+    return;
+  }
+  const hora = (iso) =>
+    iso ? new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "—";
+  list.innerHTML = records
+    .map(
+      (record) =>
+        `<div class="photo-batch">
+          <strong>${escapeHtml(record.sender || "—")}</strong>
+          <small>+${escapeHtml(maskPhoneUi(record.number))} · entrada ${hora(record.entryAt)} · salida ${hora(record.exitAt)}</small>
+          <small>${record.photos} foto(s)${record.location ? " · ubicación" : ""}${record.dirty ? " · pendiente" : ""}</small>
+        </div>`,
+    )
+    .join("");
+}
+
+async function flushAsistencia() {
+  try {
+    const data = await api("/api/asistencia/flush", { method: "POST", body: "{}" });
+    if (state.bot) state.bot.asistencia = data.asistencia;
+    renderAsistenciaStatus(data.asistencia);
+    toast("Pendientes de asistencia enviados", "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function testAsistenciaTelegram() {
+  const output = $("asistenciaTelegramResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/asistencia/test-telegram", { method: "POST", body: "{}" });
+    output.textContent = `✅ Telegram respondió. Chat: ${data.telegram?.chat?.title || data.telegram?.chat?.id || "—"}`;
+    toast("Telegram de asistencia funciona", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+async function testAsistenciaWebhook() {
+  const output = $("asistenciaWebhookResult");
+  output.classList.remove("hidden");
+  output.textContent = "Probando…";
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/asistencia/test-webhook", { method: "POST", body: "{}" });
+    output.textContent = `✅ Webhook de Asistencia conectado.\n${JSON.stringify(data.webhook, null, 2)}`;
+    toast("Webhook de asistencia conectado", "ok");
+  } catch (error) {
+    output.textContent = `Error: ${error.message}`;
+    toast(error.message, "error");
+  }
+}
+
+async function detectAsistenciaTelegramChats() {
+  const box = $("asistenciaTelegramChats");
+  box.innerHTML = '<p class="muted small">Consultando Telegram…</p>';
+  try {
+    await saveConfig("Datos guardados");
+    const data = await api("/api/asistencia/telegram-chats");
+    const chats = data.chats || [];
+    if (!chats.length) {
+      box.innerHTML =
+        '<p class="muted small">No hay chats recientes. Escribe o publica algo en el destino y vuelve a intentar.</p>';
+      return;
+    }
+    box.innerHTML = chats
+      .map(
+        (chat) => `<button class="photo-chat" type="button" data-id="${escapeHtml(
+          chat.id,
+        )}"><strong>${escapeHtml(chat.title || chat.id)}</strong><small>${escapeHtml(
+          chat.id,
+        )} · ${escapeHtml(chat.type)}</small></button>`,
+      )
+      .join("");
+    for (const button of box.querySelectorAll("button[data-id]")) {
+      button.addEventListener("click", () => {
+        $("asistenciaTelegramChatId").value = button.dataset.id;
+        toast("Destino de Telegram seleccionado", "ok");
+      });
+    }
+  } catch (error) {
+    box.innerHTML = "";
+    toast(error.message, "error");
+  }
+}
+
+function generateAsistenciaSecret() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const secret = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+  $("asistenciaWebhookSecret").value = secret;
+  toast("Clave generada. Cópiala también en el Apps Script de Asistencia.", "ok");
+}
+
+function formatAsistenciaDiagnostico(data) {
+  const hoy = data?.hoy || {};
+  const lines = [
+    `Día ${data?.dia || "—"}`,
+    `Entradas: ${hoy.entradas ?? 0} · Salidas: ${hoy.salidas ?? 0} · Fotos: ${hoy.fotos ?? 0} · Ubicaciones: ${hoy.ubicaciones ?? 0}`,
+    `Sin clasificar: ${hoy.sinClasificar ?? 0} · Fallidas: ${hoy.fallidas ?? 0} · Pendientes: ${hoy.pendientes ?? 0}`,
+    `IA: ${data?.ia?.enabled ? "sí" : "no"} · llamadas ${data?.ia?.calls ?? 0} · errores ${data?.ia?.errors ?? 0}`,
+  ];
+  const ultimos = (data?.ultimos || []).slice(0, 15);
+  if (ultimos.length) {
+    lines.push("", "Últimos movimientos:");
+    for (const item of ultimos) {
+      const hora = new Date(item.at).toLocaleTimeString();
+      lines.push(`${hora} ${item.state}${item.sender ? ` · ${item.sender}` : ""}${item.error ? ` · ${item.error}` : ""}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+async function showAsistenciaDiagnostico() {
+  const box = $("asistenciaDiagnostico");
+  if (!box) return;
+  box.classList.remove("hidden");
+  box.textContent = "Consultando…";
+  try {
+    const data = await api("/api/asistencia/diagnostico");
+    box.textContent = formatAsistenciaDiagnostico(data);
+  } catch (error) {
+    box.textContent = `No se pudo obtener el diagnóstico: ${error.message}`;
+  }
 }
 
 function formatAgo(iso) {
@@ -2452,6 +2635,29 @@ function bindEvents() {
   });
   $("btnDescargarDiagnostico")?.addEventListener("click", () => {
     descargarDiagnosticoResguardos().catch((error) => toast(error.message, "error"));
+  });
+
+  $("btnSaveAsistencia")?.addEventListener("click", () => {
+    saveConfig("Configuración de asistencia guardada").catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestAsistenciaTelegram")?.addEventListener("click", () => {
+    testAsistenciaTelegram().catch((error) => toast(error.message, "error"));
+  });
+  $("btnTestAsistenciaWebhook")?.addEventListener("click", () => {
+    testAsistenciaWebhook().catch((error) => toast(error.message, "error"));
+  });
+  $("btnDetectAsistenciaTelegramChats")?.addEventListener("click", () => {
+    detectAsistenciaTelegramChats().catch((error) => toast(error.message, "error"));
+  });
+  $("btnGenerateAsistenciaSecret")?.addEventListener("click", generateAsistenciaSecret);
+  $("btnFlushAsistencia")?.addEventListener("click", () => {
+    flushAsistencia().catch((error) => toast(error.message, "error"));
+  });
+  $("btnAsistenciaDiagnostico")?.addEventListener("click", () => {
+    showAsistenciaDiagnostico().catch((error) => toast(error.message, "error"));
+  });
+  $("asistenciaShowToken")?.addEventListener("change", () => {
+    $("asistenciaTelegramToken").type = $("asistenciaShowToken").checked ? "text" : "password";
   });
 
   $("scheduledForm").addEventListener("submit", createScheduled);

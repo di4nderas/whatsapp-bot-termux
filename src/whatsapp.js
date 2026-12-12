@@ -14,6 +14,7 @@ import { maskChat, maskPhone } from "./activity.js";
 import { createLogger } from "./logger.js";
 import { PhotoArchive } from "./photo-archive.js";
 import { ResguardoReports } from "./resguardo-reports.js";
+import { AsistenciaReports } from "./asistencia.js";
 import { applyTemplate, evaluateRules } from "./rules.js";
 
 const CLOSED_STATES = ["idle", "disconnected", "logged_out", "failed", "conflict"];
@@ -182,12 +183,21 @@ export class WhatsAppBot extends EventEmitter {
       resolveGroupName: (jid) => this.resolveGroupName(jid),
       onLog: (level, message) => this.emitLog(level, message),
     });
+    this.asistencia = new AsistenciaReports({
+      config,
+      logger,
+      dataDir,
+      ai,
+      onLog: (level, message) => this.emitLog(level, message),
+      onEvent: (event) => this.activity?.add(event),
+    });
   }
 
   setConfig(config) {
     this.config = config;
     this.photoArchive.setConfig(config);
     this.resguardoReports.setConfig(config);
+    this.asistencia.setConfig(config);
   }
 
   hasSession() {
@@ -256,6 +266,7 @@ export class WhatsAppBot extends EventEmitter {
       queuedChats: this.debounces.size,
       photos: this.photoArchive.snapshot(),
       resguardos: this.resguardoReports.snapshot(),
+      asistencia: this.asistencia.snapshot(),
     };
   }
 
@@ -884,6 +895,7 @@ export class WhatsAppBot extends EventEmitter {
     const isResguardoGroup = this.resguardoReports.isTargetChat(jid, chatName);
     const content = unwrapMessage(message.message);
     const imageMessage = content?.imageMessage || null;
+    const locationMessage = content?.locationMessage || null;
 
     if (text) {
       this.chatStore.recordMessage({
@@ -953,6 +965,47 @@ export class WhatsAppBot extends EventEmitter {
             this.logger.warn(`Archivo de fotos: ${error.message}`);
           });
       }
+    }
+
+    // Asistencia por chat directo: un número autorizado reporta texto, foto
+    // y/o ubicación; el mensaje se consume aquí y no sigue al auto-reply.
+    if (
+      !isGroupJid(jid) &&
+      type === "notify" &&
+      !fromMe &&
+      (text || imageMessage || locationMessage) &&
+      this.asistencia.isEnabled() &&
+      this.asistencia.isAuthorized([
+        reportSenderJid,
+        message.key?.participantPn || "",
+        message.key?.remoteJidAlt || "",
+        jid,
+      ])
+    ) {
+      this.asistencia
+        .handleDirect({
+          message,
+          jid,
+          senderJid: reportSenderJid,
+          senderPn: message.key?.participantPn || "",
+          remoteJidAlt: message.key?.remoteJidAlt || "",
+          senderName: reportSenderName,
+          text,
+          imageMessage,
+          locationMessage,
+          download: imageMessage
+            ? () =>
+                downloadMediaMessage(message, "buffer", {}, {
+                  logger: this.waLogger,
+                  reuploadRequest: (msg) => this.socket?.updateMediaMessage?.(msg) ?? msg,
+                })
+            : null,
+        })
+        .catch((error) => {
+          this.stats.errors += 1;
+          this.logger.warn(`Asistencia: ${error.message}`);
+        });
+      return;
     }
 
     if (fromMe) return;

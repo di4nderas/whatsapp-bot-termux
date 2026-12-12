@@ -385,6 +385,27 @@ export function createServer({
     );
   });
 
+  app.get("/api/asistencia/diagnostico", async (_request, response) => {
+    response.json(await bot.asistencia.diagnostico());
+  });
+
+  app.get("/api/asistencia/telegram-chats", async (_request, response) => {
+    response.json(await bot.asistencia.detectTelegramChats());
+  });
+
+  app.post("/api/asistencia/test-telegram", async (_request, response) => {
+    response.json({ telegram: await bot.asistencia.testTelegram() });
+  });
+
+  app.post("/api/asistencia/test-webhook", async (_request, response) => {
+    response.json({ webhook: await bot.asistencia.testWebhook() });
+  });
+
+  app.post("/api/asistencia/flush", async (_request, response) => {
+    await bot.asistencia.flushAll();
+    response.json({ asistencia: bot.asistencia.snapshot() });
+  });
+
   app.get("/api/ai/status", async (_request, response) => {
     const result = await ai.listModels();
     response.json({

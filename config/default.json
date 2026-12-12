@@ -79,6 +79,18 @@
     "googleApiKey": "",
     "googleModel": "gemini-3.5-flash-lite"
   },
+  "asistencia": {
+    "enabled": false,
+    "numbers": "",
+    "windowMinutes": 30,
+    "aiContingency": true,
+    "telegramToken": "",
+    "telegramChatId": "",
+    "sheetId": "",
+    "sheetName": "Asistencia",
+    "webhookUrl": "",
+    "webhookSecret": ""
+  },
   "updates": {
     "autoCheck": true,
     "checkIntervalHours": 6
