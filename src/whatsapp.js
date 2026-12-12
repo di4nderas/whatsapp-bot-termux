@@ -190,6 +190,14 @@ export class WhatsAppBot extends EventEmitter {
       ai,
       onLog: (level, message) => this.emitLog(level, message),
       onEvent: (event) => this.activity?.add(event),
+      onReact: async ({ jid: chatJid, key }) => {
+        if (!key || !this.socket) return;
+        try {
+          await this.socket.sendMessage(chatJid, { react: { text: "👍", key } });
+        } catch {
+          /* la reacción es opcional */
+        }
+      },
     });
   }
 

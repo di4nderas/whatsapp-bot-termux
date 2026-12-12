@@ -33,7 +33,24 @@ function normalizeText(value) {
 }
 
 const EXIT_PATTERN = /\b(sali|salida|me voy|ya me voy|termin|finalic|regreso a casa|me retiro)\b/;
-const ENTRY_PATTERN = /\b(llegu|entrada|ingres|presente|ya estoy|comenc|inicio|empec|arrancando)\b/;
+const ENTRY_PATTERN =
+  /\b(llegu|entrada|ingres|presente|ya estoy|comenc|inicio|empec|arrancando|activando|activandome|activado|en servicio|en turno)\b/;
+
+/** Nombre declarado en el texto ("me llamo Javier Huaman activandome…"). */
+function declaredName(text) {
+  const match = String(text || "").match(
+    /\b(?:me llamo|mi nombre es|soy)\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]{2,60})/i,
+  );
+  if (!match) return null;
+  const name = match[1]
+    .replace(
+      /\s+(activandome|activando|activado|en servicio|en turno|iniciando|desde|reportandome|y estoy).*$/i,
+      "",
+    )
+    .replace(/[.,;]+$/, "")
+    .trim();
+  return name.length >= 2 ? name : null;
+}
 
 export function classifyAttendanceText(text) {
   const normalized = normalizeText(text);
@@ -44,13 +61,14 @@ export function classifyAttendanceText(text) {
 }
 
 export class AsistenciaReports {
-  constructor({ config, logger, dataDir, ai = null, onLog, onEvent }) {
+  constructor({ config, logger, dataDir, ai = null, onLog, onEvent, onReact }) {
     this.config = config;
     this.logger = logger;
     this.dataDir = dataDir;
     this.ai = ai;
     this.onLog = onLog;
     this.onEvent = onEvent;
+    this.onReact = onReact;
     this.records = new Map();
     this.seen = new Set();
     this.queueFile = path.join(dataDir, "asistencia-queue.json");
@@ -258,6 +276,8 @@ export class AsistenciaReports {
       }
       if (kind === "entrada" && !record.entryAt) record.entryAt = timestampMs;
       if (kind === "salida") record.exitAt = timestampMs;
+      const name = declaredName(rawText);
+      if (name) record.sender = name;
       record.texts.push({ at: timestampMs, text: rawText, kind: kind || "sin_clasificar", source });
       if (kind === "entrada") this.stats.entries += 1;
       if (kind === "salida") this.stats.exits += 1;
@@ -282,6 +302,11 @@ export class AsistenciaReports {
         meta: { kind: kind || "sin_clasificar", source },
       });
       this.onLog?.("info", `Asistencia registrada · ${record.sender} · ${kind || "sin clasificar"}`);
+      try {
+        await this.onReact?.({ jid, key: message.key });
+      } catch {
+        /* la reacción es opcional y nunca debe bloquear el registro */
+      }
     }
 
     if (locationMessage) {
