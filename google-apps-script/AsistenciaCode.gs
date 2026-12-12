@@ -79,7 +79,76 @@ function doPost(e) {
 }
 
 function doGet() {
-  return ContentService.createTextOutput("Asistencia: webhook activo. Usa la pestaña Asistencia del bot.");
+  return HtmlService.createTemplateFromFile("AsistenciaIndex")
+    .evaluate()
+    .setTitle("Asistencia de WhatsApp")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+/**
+ * Devuelve las filas para el visor (AsistenciaIndex.html). Solo lectura.
+ */
+function getRows() {
+  const stored = PropertiesService.getScriptProperties();
+  const sheetId = stored.getProperty("SHEET_ID") || SHEET_ID;
+  const sheetName = stored.getProperty("SHEET_NAME") || SHEET_NAME_DEFAULT;
+
+  if (!sheetId) {
+    throw new Error(
+      "Todavía no hay una hoja configurada. Envía una prueba desde la pestaña Asistencia del bot.",
+    );
+  }
+
+  const sheet = getSheet(sheetId, sheetName);
+  ensureHeaders(sheet);
+
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) {
+    return { rows: [], sheetUrl: sheet.getParent().getUrl(), sheetName: sheet.getName() };
+  }
+
+  const headers = values[0].map((value) => String(value));
+  const index = {};
+  headers.forEach((header, position) => {
+    index[header] = position;
+  });
+
+  const cell = (row, header) => {
+    const position = index[header];
+    return position === undefined ? "" : row[position];
+  };
+  const parseUrls = (value) =>
+    String(value ?? "")
+      .split(/\n+/)
+      .map((url) => url.trim())
+      .filter(Boolean);
+
+  const rows = values
+    .slice(1)
+    .filter((row) => String(cell(row, "Registro") ?? "").trim())
+    .map((row) => ({
+      registro: String(cell(row, "Registro") ?? ""),
+      fecha: String(cell(row, "Fecha") ?? ""),
+      persona: String(cell(row, "Persona") ?? ""),
+      numero: String(cell(row, "Número") ?? ""),
+      entrada: String(cell(row, "Entrada") ?? ""),
+      salida: String(cell(row, "Salida") ?? ""),
+      estado: String(cell(row, "Estado") ?? ""),
+      texto: String(cell(row, "Texto") ?? ""),
+      cantidad: Number(cell(row, "Cantidad")) || 0,
+      fotos: parseUrls(cell(row, "Fotos")),
+      previews: parseUrls(cell(row, "Vista previa")),
+      ubicacion: String(cell(row, "Ubicación") ?? ""),
+      ia: String(cell(row, "IA") ?? ""),
+      actualizado: String(cell(row, "Última actualización") ?? ""),
+    }))
+    .reverse();
+
+  return {
+    rows,
+    sheetUrl: sheet.getParent().getUrl(),
+    sheetName: sheet.getName(),
+  };
 }
 
 function upsertRow(sheet, body) {

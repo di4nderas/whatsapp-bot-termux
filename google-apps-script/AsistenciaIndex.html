@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <base target="_top" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asistencia de WhatsApp</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f14;
+        --panel: #121821;
+        --panel-2: #17202b;
+        --border: #24303d;
+        --text: #e7edf4;
+        --muted: #8fa0b2;
+        --accent: #4cc2a6;
+        --danger: #e05d5d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-size: 14px;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 18px;
+        background: rgba(11, 15, 20, 0.96);
+        border-bottom: 1px solid var(--border);
+        backdrop-filter: blur(8px);
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--panel-2);
+        color: var(--text);
+        font: inherit;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn:hover {
+        border-color: var(--accent);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #06110e;
+        font-weight: 700;
+      }
+      main {
+        padding: 18px;
+        max-width: 1400px;
+        margin: 0 auto;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      input[type="search"] {
+        width: min(420px, 100%);
+        padding: 10px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 860px;
+      }
+      th,
+      td {
+        padding: 11px 12px;
+        text-align: left;
+        vertical-align: top;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      tbody tr:hover {
+        background: var(--panel);
+      }
+      .thumbs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .thumb {
+        position: relative;
+        display: flex;
+        width: 84px;
+        height: 84px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        text-decoration: none;
+        color: var(--muted);
+        font-size: 11px;
+        text-align: center;
+      }
+      .thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .thumb .fallback {
+        display: none;
+        padding: 6px;
+      }
+      .thumb.broken img {
+        display: none;
+      }
+      .thumb.broken .fallback {
+        display: block;
+      }
+      .estado {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .estado.COMPLETO {
+        border-color: rgba(76, 194, 166, 0.5);
+        color: var(--accent);
+      }
+      .empty,
+      .error {
+        padding: 28px;
+        text-align: center;
+        color: var(--muted);
+        border: 1px dashed var(--border);
+        border-radius: 12px;
+      }
+      .error {
+        color: var(--danger);
+      }
+      .spinner {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+        vertical-align: -2px;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (max-width: 640px) {
+        header,
+        main {
+          padding: 12px;
+        }
+        th,
+        td {
+          padding: 9px;
+        }
+        .thumb {
+          width: 64px;
+          height: 64px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Asistencia de WhatsApp</h1>
+        <div class="muted" id="summary">Cargando…</div>
+      </div>
+      <div class="row">
+        <a id="sheetLink" class="btn" href="#" target="_blank" rel="noopener" hidden>
+          Abrir hoja
+        </a>
+        <button id="refresh" class="btn primary" type="button">Actualizar</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="toolbar">
+        <input
+          id="search"
+          type="search"
+          placeholder="Buscar por persona, número, fecha o texto…"
+        />
+        <span class="muted" id="count"></span>
+      </div>
+      <div id="content" class="empty">Cargando asistencia…</div>
+    </main>
+
+    <script>
+      let rows = [];
+      let sheetUrl = "";
+
+      const content = document.getElementById("content");
+      const summary = document.getElementById("summary");
+      const count = document.getElementById("count");
+      const search = document.getElementById("search");
+      const sheetLink = document.getElementById("sheetLink");
+      const refresh = document.getElementById("refresh");
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function load() {
+        content.className = "empty";
+        content.innerHTML = '<span class="spinner"></span> Cargando asistencia…';
+        refresh.disabled = true;
+
+        google.script.run
+          .withSuccessHandler((data) => {
+            rows = (data && data.rows) || [];
+            sheetUrl = (data && data.sheetUrl) || "";
+            if (sheetUrl) {
+              sheetLink.href = sheetUrl;
+              sheetLink.hidden = false;
+            }
+            refresh.disabled = false;
+            render();
+          })
+          .withFailureHandler((error) => {
+            refresh.disabled = false;
+            content.className = "error";
+            content.textContent = error && error.message ? error.message : "Error al cargar la hoja";
+            summary.textContent = "Sin datos";
+          })
+          .getRows();
+
+        setTimeout(() => {
+          refresh.disabled = false;
+        }, 3000);
+      }
+
+      function render() {
+        const term = search.value.trim().toLowerCase();
+        const visible = rows.filter((row) => {
+          if (!term) return true;
+          return [row.fecha, row.persona, row.numero, row.texto, row.ubicacion]
+            .join(" ")
+            .toLowerCase()
+            .includes(term);
+        });
+
+        const totalPhotos = rows.reduce((sum, row) => sum + (row.cantidad || 0), 0);
+        summary.textContent = `${rows.length} registro(s) · ${totalPhotos} foto(s)`;
+        count.textContent = visible.length === rows.length ? "" : `${visible.length} de ${rows.length}`;
+
+        if (!visible.length) {
+          content.className = "empty";
+          content.textContent = rows.length
+            ? "No hay filas que coincidan con la búsqueda."
+            : "Todavía no hay registros de asistencia.";
+          return;
+        }
+
+        const body = visible
+          .map((row) => {
+            const fotos = row.fotos || [];
+            const previews = row.previews || [];
+            const thumbs = fotos.length
+              ? `<div class="thumbs">${fotos
+                  .map((url, index) => {
+                    const preview = previews[index] || url;
+                    return `<a class="thumb" href="${escapeHtml(
+                      url,
+                    )}" target="_blank" rel="noopener" title="Abrir foto">
+                      <img src="${escapeHtml(
+                        preview,
+                      )}" alt="Foto" loading="lazy" referrerpolicy="no-referrer"
+                        onerror="this.closest('.thumb').classList.add('broken')" />
+                      <span class="fallback">Abrir foto</span>
+                    </a>`;
+                  })
+                  .join("")}</div>`
+              : '<span class="muted">—</span>';
+
+            return `<tr>
+              <td>${escapeHtml(row.fecha)}</td>
+              <td>${escapeHtml(row.persona)}<br /><span class="muted">${escapeHtml(row.numero)}</span></td>
+              <td>${escapeHtml(row.entrada || "—")}<br /><span class="muted">Salida: ${escapeHtml(row.salida || "—")}</span></td>
+              <td><span class="estado ${escapeHtml(row.estado)}">${escapeHtml(row.estado || "—")}</span></td>
+              <td style="white-space: pre-wrap">${escapeHtml(row.texto || "—")}</td>
+              <td style="white-space: pre-wrap">${escapeHtml(row.ubicacion || "—")}</td>
+              <td>${thumbs}</td>
+            </tr>`;
+          })
+          .join("");
+
+        content.className = "table-wrap";
+        content.innerHTML = `<table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Persona</th>
+              <th>Entrada / Salida</th>
+              <th>Estado</th>
+              <th>Texto</th>
+              <th>Ubicación</th>
+              <th>Fotos</th>
+            </tr>
+          </thead>
+          <tbody>${body}</tbody>
+        </table>`;
+      }
+
+      search.addEventListener("input", render);
+      refresh.addEventListener("click", load);
+      load();
+    </script>
+  </body>
+</html>
