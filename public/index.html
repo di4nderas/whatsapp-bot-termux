@@ -764,6 +764,27 @@
           </div>
           <div id="resguardosStatus" class="stats"></div>
           <div id="resguardosList" class="photo-batch-list"></div>
+          <div class="row gap wrap diagnostico-filtros">
+            <input id="resguardosDiagDesde" type="date" aria-label="Fecha desde" />
+            <input id="resguardosDiagHasta" type="date" aria-label="Fecha hasta" />
+            <input
+              id="resguardosDiagServicio"
+              type="search"
+              placeholder="ID de servicio o reporte…"
+              autocomplete="off"
+            />
+            <input
+              id="resguardosDiagTexto"
+              type="search"
+              placeholder="Persona o grupo…"
+              autocomplete="off"
+            />
+            <button id="btnResguardoDiagnosticoCompleto" class="btn small" type="button">
+              Diagnóstico completo
+            </button>
+            <button id="btnCopiarDiagnostico" class="btn small" type="button">Copiar</button>
+            <button id="btnDescargarDiagnostico" class="btn small" type="button">Descargar</button>
+          </div>
           <pre id="resguardosDiagnostico" class="photo-diagnostico hidden"></pre>
         </div>
 

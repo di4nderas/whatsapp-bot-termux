@@ -1633,6 +1633,8 @@ async function flushResguardos() {
   }
 }
 
+let ultimoDiagnosticoTexto = "";
+
 function formatResguardoDiagnostico(data) {
   const hoy = data?.hoy || {};
   const lines = [
@@ -1654,6 +1656,59 @@ function formatResguardoDiagnostico(data) {
   return lines.join("\n");
 }
 
+function formatResguardoDiagnosticoCompleto(data) {
+  const hoy = data?.hoy || {};
+  const lines = [
+    `Diagnóstico de resguardos · ${data?.dia || "—"}`,
+    `Recibidas: ${hoy.recibidas ?? 0} · Subidas: ${hoy.subidas ?? 0} · Fallidas: ${hoy.fallidas ?? 0}`,
+    `Reportes de texto: ${hoy.reportesTexto ?? 0} · Términos: ${hoy.terminos ?? 0} · Pendientes: ${hoy.pendientes ?? 0}`,
+    `IA: ${data?.ia?.enabled ? "sí" : "no"} · llamadas ${data?.ia?.calls ?? 0} · errores ${data?.ia?.errors ?? 0} · modelo ${data?.ia?.model || "—"}`,
+    `Archivo de registro: ${data?.registro || "—"}`,
+    "",
+    "Servicios en memoria (incluye cerrados si aún están en cola):",
+  ];
+
+  const servicios = data?.cola?.servicios || [];
+  if (servicios.length) {
+    for (const service of servicios) {
+      const cierre = service.closeReason ? ` · cierre: ${service.closeReason}` : "";
+      lines.push(
+        `- ${service.id} · ${service.sender || "—"} <${service.senderJid || "—"}> · ${service.group || "—"} · ${service.status}${cierre}`,
+      );
+      lines.push(
+        `  placa: ${service.placa || "—"} · cuenta: ${service.cuenta || "—"} · tipo: ${service.tipo || "—"} (${service.totalPuntos ?? "—"} punto(s))`,
+      );
+      for (const hito of service.hitos || []) {
+        lines.push(
+          `  · reporte ${hito.id} · ${hito.phase} · ${hito.status} · ${hito.count} foto(s)${hito.dirty ? " · pendiente" : ""}${hito.destino ? ` · destino: ${hito.destino}` : ""}`,
+        );
+      }
+    }
+  } else {
+    lines.push("- (ninguno en memoria)");
+  }
+
+  const ultimos = data?.ultimos || [];
+  lines.push("", `Eventos (${data?.eventos ?? ultimos.length}, se muestran ${ultimos.length} de más recientes a más antiguos):`);
+  for (const item of ultimos) {
+    lines.push(JSON.stringify(item));
+  }
+  return lines.join("\n");
+}
+
+function resguardoDiagnosticoQuery() {
+  const params = new URLSearchParams({ limite: "500" });
+  const desde = $("resguardosDiagDesde")?.value;
+  const hasta = $("resguardosDiagHasta")?.value;
+  const servicio = $("resguardosDiagServicio")?.value.trim();
+  const texto = $("resguardosDiagTexto")?.value.trim();
+  if (desde) params.set("desde", desde);
+  if (hasta) params.set("hasta", hasta);
+  if (servicio) params.set("servicio", servicio);
+  if (texto) params.set("texto", texto);
+  return params.toString();
+}
+
 async function showResguardoDiagnostico() {
   const box = $("resguardosDiagnostico");
   if (!box) return;
@@ -1661,10 +1716,42 @@ async function showResguardoDiagnostico() {
   box.textContent = "Consultando…";
   try {
     const data = await api("/api/resguardos/diagnostico");
+    ultimoDiagnosticoTexto = formatResguardoDiagnosticoCompleto(data);
     box.textContent = formatResguardoDiagnostico(data);
   } catch (error) {
     box.textContent = `No se pudo obtener el diagnóstico: ${error.message}`;
   }
+}
+
+async function cargarDiagnosticoResguardos() {
+  const box = $("resguardosDiagnostico");
+  if (!box) return;
+  box.classList.remove("hidden");
+  box.textContent = "Consultando…";
+  try {
+    const data = await api(`/api/resguardos/diagnostico?${resguardoDiagnosticoQuery()}`);
+    ultimoDiagnosticoTexto = formatResguardoDiagnosticoCompleto(data);
+    box.textContent = ultimoDiagnosticoTexto;
+  } catch (error) {
+    box.textContent = `No se pudo obtener el diagnóstico: ${error.message}`;
+    throw error;
+  }
+}
+
+async function copiarDiagnosticoResguardos() {
+  if (!ultimoDiagnosticoTexto) await cargarDiagnosticoResguardos();
+  await copyText(ultimoDiagnosticoTexto, "Diagnóstico copiado");
+}
+
+async function descargarDiagnosticoResguardos() {
+  if (!ultimoDiagnosticoTexto) await cargarDiagnosticoResguardos();
+  const desde = $("resguardosDiagDesde")?.value || "hoy";
+  const blob = new Blob([ultimoDiagnosticoTexto], { type: "text/plain;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `diagnostico-resguardos-${desde}.txt`;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 function formatPhotoDiagnostico(data) {
@@ -2356,6 +2443,15 @@ function bindEvents() {
   });
   $("btnResguardoDiagnostico").addEventListener("click", () => {
     showResguardoDiagnostico().catch((error) => toast(error.message, "error"));
+  });
+  $("btnResguardoDiagnosticoCompleto")?.addEventListener("click", () => {
+    cargarDiagnosticoResguardos().catch((error) => toast(error.message, "error"));
+  });
+  $("btnCopiarDiagnostico")?.addEventListener("click", () => {
+    copiarDiagnosticoResguardos().catch((error) => toast(error.message, "error"));
+  });
+  $("btnDescargarDiagnostico")?.addEventListener("click", () => {
+    descargarDiagnosticoResguardos().catch((error) => toast(error.message, "error"));
   });
 
   $("scheduledForm").addEventListener("submit", createScheduled);

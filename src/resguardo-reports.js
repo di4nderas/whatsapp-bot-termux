@@ -333,6 +333,7 @@ export class ResguardoReports {
       totalPuntos: service.totalPuntos ?? null,
       closed: Boolean(service.closed),
       terminated: Boolean(service.terminated),
+      closeReason: service.closeReason || "",
       status: this.serviceStatus(service),
       updatedAt: new Date(service.updatedAt).toISOString(),
       hitos: service.hitos.map((hito) => ({
@@ -1370,17 +1371,38 @@ export class ResguardoReports {
     return entries;
   }
 
-  async diagnostico() {
-    const day = this.localDay();
+  async diagnostico(filters = {}) {
+    const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : null);
+    const today = this.localDay();
+    const desde = validDay(filters.desde) || validDay(filters.hasta) || today;
+    const hasta = validDay(filters.hasta) || validDay(filters.desde) || today;
+    const [from, to] = desde <= hasta ? [desde, hasta] : [hasta, desde];
+    const servicio = String(filters.servicio || "").trim().toLowerCase();
+    const texto = String(filters.texto || "").trim().toLowerCase();
+    const limite = Math.min(1000, Math.max(1, Number.parseInt(String(filters.limite || "200"), 10) || 200));
+
     const entries = await this.readLog().catch(() => []);
-    const today = entries.filter((entry) => entry.day === day);
-    const count = (state) => today.filter((entry) => entry.state === state).length;
+    const enRango = entries.filter((entry) => entry.day >= from && entry.day <= to);
+    const count = (state) => enRango.filter((entry) => entry.state === state).length;
+    const filtrados = enRango.filter((entry) => {
+      if (servicio) {
+        const ids = `${entry.serviceId || ""} ${entry.reportId || ""}`.toLowerCase();
+        if (!ids.includes(servicio)) return false;
+      }
+      if (texto) {
+        const haystack = `${entry.sender || ""} ${entry.group || ""} ${entry.senderJid || ""}`.toLowerCase();
+        if (!haystack.includes(texto)) return false;
+      }
+      return true;
+    });
+
     const services = [...this.services.values()];
     const pendingHitos = services
       .flatMap((service) => service.hitos.map((hito) => ({ service, hito })))
       .filter(({ hito }) => hito.dirty);
     return {
-      dia: day,
+      dia: from === to ? from : `${from} a ${to}`,
+      filtros: { desde: from, hasta: to, servicio, texto, limite },
       hoy: {
         recibidas: count("recibida"),
         subidas: count("subida"),
@@ -1399,7 +1421,8 @@ export class ResguardoReports {
         errors: this.stats.aiErrors,
         model: this.cfg.googleModel || "",
       },
-      ultimos: today.slice(-25).reverse(),
+      eventos: filtrados.length,
+      ultimos: filtrados.slice(-limite).reverse(),
       registro: this.logFile,
     };
   }

@@ -373,8 +373,16 @@ export function createServer({
     response.json({ resguardos: bot.resguardoReports.snapshot() });
   });
 
-  app.get("/api/resguardos/diagnostico", async (_request, response) => {
-    response.json(await bot.resguardoReports.diagnostico());
+  app.get("/api/resguardos/diagnostico", async (request, response) => {
+    response.json(
+      await bot.resguardoReports.diagnostico({
+        desde: request.query.desde,
+        hasta: request.query.hasta,
+        servicio: request.query.servicio,
+        texto: request.query.texto,
+        limite: request.query.limite,
+      }),
+    );
   });
 
   app.get("/api/ai/status", async (_request, response) => {

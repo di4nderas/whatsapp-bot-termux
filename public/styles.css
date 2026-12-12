@@ -678,6 +678,15 @@ textarea {
   gap: 8px;
 }
 
+.diagnostico-filtros input {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.diagnostico-filtros input[type="date"] {
+  flex: 0 1 170px;
+}
+
 .photo-diagnostico {
   margin: 12px 0 0;
   padding: 12px;
