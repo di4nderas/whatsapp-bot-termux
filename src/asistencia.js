@@ -107,11 +107,24 @@ export class AsistenciaReports {
   }
 
   isAuthorized(candidates) {
+    // Sin lista configurada, cualquier número puede registrar asistencia.
+    if (!this.authorizedNumbers().length) return true;
     return Boolean(this.matchAuthorized(candidates));
   }
 
+  senderNumber(candidates) {
+    const list = (candidates || []).filter(Boolean).map(String);
+    const phone = list.find((value) => value.includes("@s.whatsapp.net"));
+    if (phone) return digitsOf(phone);
+    for (const value of list) {
+      const digits = digitsOf(value);
+      if (digits) return digits;
+    }
+    return "desconocido";
+  }
+
   isEnabled() {
-    return Boolean(this.cfg.enabled && this.authorizedNumbers().length);
+    return Boolean(this.cfg.enabled);
   }
 
   windowMs() {
@@ -208,8 +221,9 @@ export class AsistenciaReports {
     await this._ready;
     if (!this.isEnabled()) return false;
 
-    const matched = this.matchAuthorized([senderPn, remoteJidAlt, senderJid, jid]);
-    if (!matched) return false;
+    const candidates = [senderPn, remoteJidAlt, senderJid, jid];
+    const matched = this.matchAuthorized(candidates);
+    if (this.authorizedNumbers().length && !matched) return false;
 
     const messageId = message?.key?.id || "";
     if (messageId && this.seen.has(messageId)) return true;
@@ -221,7 +235,7 @@ export class AsistenciaReports {
 
     const timestampMs = Math.round((Number(message?.messageTimestamp) || Date.now() / 1000) * 1000);
     const day = this.localDay(new Date(timestampMs));
-    const personKey = matched;
+    const personKey = matched || this.senderNumber(candidates);
     const record =
       this.findRecord(personKey, day, timestampMs) ||
       this.createRecord({ personKey, senderJid, senderName, day, timestampMs });

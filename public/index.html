@@ -802,8 +802,8 @@
             <span id="asistenciaBadge" class="badge">—</span>
           </div>
           <p class="muted small">
-            Un número autorizado le escribe al bot por chat directo con texto de
-            llegada/salida, una foto y/o su ubicación. Todo queda en un registro
+            Cualquier número que le escriba al bot por chat directo puede registrar
+            con texto de llegada/salida, una foto y/o su ubicación. Todo queda en un registro
             por persona y día: la foto va a Telegram y la fila a Google Sheets.
             Si el texto no trae palabras claras de entrada/salida, lo interpreta
             la IA local como contingencia.
@@ -812,7 +812,7 @@
             <input id="asistenciaEnabled" type="checkbox" /> Activar registro de asistencia
           </label>
           <label>
-            Números autorizados (uno por línea, con código de país)
+            Restringir a estos números (opcional; vacío = cualquier número)
             <textarea id="asistenciaNumbers" rows="3" placeholder="51987654321"></textarea>
           </label>
           <div class="grid2">
