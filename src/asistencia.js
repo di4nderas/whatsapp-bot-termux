@@ -194,13 +194,25 @@ export class AsistenciaReports {
     record.dirty = true;
   }
 
-  // La reacción ✅ va unos segundos después del reporte completo
-  // (texto + foto + ubicación): cada pieza nueva reinicia la cuenta.
+  isComplete(record) {
+    return Boolean(
+      record && record.texts.length > 0 && record.items.length > 0 && record.location,
+    );
+  }
+
+  // La reacción ✅ solo va cuando el reporte está completo (texto + foto +
+  // ubicación, en cualquier orden), unos 4 segundos después de la última
+  // pieza. Cada pieza nueva reinicia la cuenta.
   scheduleReaction(record) {
-    if (!record?.textKey) return;
-    if (record.reactTimer) clearTimeout(record.reactTimer);
+    if (!record) return;
+    if (record.reactTimer) {
+      clearTimeout(record.reactTimer);
+      record.reactTimer = null;
+    }
+    if (!record.textKey || !this.isComplete(record)) return;
     record.reactTimer = setTimeout(async () => {
       record.reactTimer = null;
+      if (!this.isComplete(record) || !record.textKey) return;
       try {
         await this.onReact?.({ jid: record.textKey.jid, key: record.textKey.key, emoji: "✅" });
       } catch {
@@ -258,7 +270,9 @@ export class AsistenciaReports {
     if (this.authorizedNumbers().length && !matched) return false;
 
     const messageId = message?.key?.id || "";
-    if (messageId && this.seen.has(messageId)) return true;
+    // Las actualizaciones de ubicación en tiempo real pueden repetir el
+    // mismo id de mensaje: esas sí se vuelven a procesar.
+    if (messageId && this.seen.has(messageId) && !locationMessage) return true;
     if (messageId) {
       this.seen.add(messageId);
       this.trimSeen();
@@ -360,6 +374,7 @@ export class AsistenciaReports {
           longitude,
           name: String(locationMessage.name || ""),
           address: String(locationMessage.address || ""),
+          live: Boolean(locationMessage.isLiveLocation || locationMessage.liveLocation),
           at: timestampMs,
         };
         this.touch(record, timestampMs);

@@ -903,7 +903,8 @@ export class WhatsAppBot extends EventEmitter {
     const isResguardoGroup = this.resguardoReports.isTargetChat(jid, chatName);
     const content = unwrapMessage(message.message);
     const imageMessage = content?.imageMessage || null;
-    const locationMessage = content?.locationMessage || null;
+    const locationMessage =
+      content?.locationMessage || content?.liveLocationMessage || null;
 
     if (text) {
       this.chatStore.recordMessage({
