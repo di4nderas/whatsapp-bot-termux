@@ -32,9 +32,9 @@ function normalizeText(value) {
     .toLowerCase();
 }
 
-const EXIT_PATTERN = /\b(sali|salida|me voy|ya me voy|termin|finalic|regreso a casa|me retiro)\b/;
+const EXIT_PATTERN = /\b(sali|me voy|ya me voy|termin|finalic|regreso a casa|me retiro)/;
 const ENTRY_PATTERN =
-  /\b(llegu|entrada|ingres|presente|ya estoy|comenc|inicio|empec|arrancando|activando|activandome|activado|en servicio|en turno)\b/;
+  /\b(lleg|entrad|ingres|present|ya estoy|comenc|inici|empec|arranc|activ|en servicio|en turno)/;
 
 /** Nombre declarado en el texto ("me llamo Javier Huaman activandome…"). */
 function declaredName(text) {
@@ -155,15 +155,11 @@ export class AsistenciaReports {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   }
 
-  findRecord(personKey, day, timestampMs) {
+  latestRecord(personKey, day) {
     const candidates = [...this.records.values()]
       .filter((record) => record.personKey === personKey && record.day === day)
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-    const latest = candidates[0] || null;
-    if (!latest) return null;
-    // Tras la salida y pasado el margen, el siguiente mensaje abre otro turno.
-    if (latest.exitAt && timestampMs - latest.lastActivityAt > this.windowMs()) return null;
-    return latest;
+    return candidates[0] || null;
   }
 
   createRecord({ personKey, senderJid, senderName, day, timestampMs }) {
@@ -181,6 +177,8 @@ export class AsistenciaReports {
       texts: [],
       items: [],
       location: null,
+      textKey: null,
+      reactTimer: null,
       dirty: true,
       pushing: false,
       pushPromise: null,
@@ -194,6 +192,22 @@ export class AsistenciaReports {
     record.lastActivityAt = Math.max(record.lastActivityAt || 0, timestampMs || 0);
     record.updatedAt = Date.now();
     record.dirty = true;
+  }
+
+  // La reacción ✅ va unos segundos después del reporte completo
+  // (texto + foto + ubicación): cada pieza nueva reinicia la cuenta.
+  scheduleReaction(record) {
+    if (!record?.textKey) return;
+    if (record.reactTimer) clearTimeout(record.reactTimer);
+    record.reactTimer = setTimeout(async () => {
+      record.reactTimer = null;
+      try {
+        await this.onReact?.({ jid: record.textKey.jid, key: record.textKey.key, emoji: "✅" });
+      } catch {
+        /* la reacción es opcional */
+      }
+    }, 4000);
+    record.reactTimer.unref?.();
   }
 
   async classifyWithAi(text) {
@@ -254,11 +268,23 @@ export class AsistenciaReports {
     const timestampMs = Math.round((Number(message?.messageTimestamp) || Date.now() / 1000) * 1000);
     const day = this.localDay(new Date(timestampMs));
     const personKey = matched || this.senderNumber(candidates);
-    const record =
-      this.findRecord(personKey, day, timestampMs) ||
-      this.createRecord({ personKey, senderJid, senderName, day, timestampMs });
-    if (senderName && senderName !== personKey) record.sender = senderName;
-    if (senderJid) record.senderJid = senderJid;
+    // Solo se registra el ingreso: cada entrada nueva abre una fila nueva.
+    // La foto y la ubicación se adjuntan al registro más reciente de la persona.
+    let record = null;
+    const ensureRecord = (forEntry) => {
+      const latest = this.latestRecord(personKey, day);
+      if (latest && (!forEntry || !latest.entryAt)) {
+        record = latest;
+        return record;
+      }
+      record = this.createRecord({ personKey, senderJid, senderName, day, timestampMs });
+      return record;
+    };
+    const applySender = () => {
+      if (!record) return;
+      if (senderName && senderName !== personKey) record.sender = senderName;
+      if (senderJid) record.senderJid = senderJid;
+    };
 
     let handled = false;
     let changed = false;
@@ -274,13 +300,31 @@ export class AsistenciaReports {
           source = "ia";
         }
       }
+
+      if (kind === "salida") {
+        this.recordLog({
+          state: "salida_ignorada",
+          messageId,
+          sender: senderName,
+          senderJid,
+          senderNumber: personKey,
+          source,
+        });
+        this.onLog?.(
+          "info",
+          `Asistencia: salida ignorada (solo ingresos) · ${maskChat(senderName, senderJid)}`,
+        );
+        return true;
+      }
+
+      ensureRecord(kind === "entrada");
+      applySender();
       if (kind === "entrada" && !record.entryAt) record.entryAt = timestampMs;
-      if (kind === "salida") record.exitAt = timestampMs;
       const name = declaredName(rawText);
       if (name) record.sender = name;
       record.texts.push({ at: timestampMs, text: rawText, kind: kind || "sin_clasificar", source });
+      record.textKey = { jid, key: message.key };
       if (kind === "entrada") this.stats.entries += 1;
-      if (kind === "salida") this.stats.exits += 1;
       this.touch(record, timestampMs);
       changed = true;
       handled = true;
@@ -297,19 +341,17 @@ export class AsistenciaReports {
         type: "asistencia",
         stage: "asistencia",
         level: "ok",
-        title: kind === "entrada" ? "Asistencia: entrada" : kind === "salida" ? "Asistencia: salida" : "Asistencia registrada",
+        title: kind === "entrada" ? "Asistencia: entrada" : "Asistencia registrada",
         detail: maskChat(record.sender, senderJid),
         meta: { kind: kind || "sin_clasificar", source },
       });
       this.onLog?.("info", `Asistencia registrada · ${record.sender} · ${kind || "sin clasificar"}`);
-      try {
-        await this.onReact?.({ jid, key: message.key });
-      } catch {
-        /* la reacción es opcional y nunca debe bloquear el registro */
-      }
+      this.scheduleReaction(record);
     }
 
     if (locationMessage) {
+      ensureRecord(false);
+      applySender();
       const latitude = Number(locationMessage.degreesLatitude);
       const longitude = Number(locationMessage.degreesLongitude);
       if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
@@ -338,6 +380,7 @@ export class AsistenciaReports {
           detail: maskChat(record.sender, senderJid),
           meta: { kind: "ubicacion" },
         });
+        this.scheduleReaction(record);
       }
       handled = true;
     }
@@ -349,11 +392,13 @@ export class AsistenciaReports {
         if (!buffer || buffer.length === 0) throw new Error("La imagen llegó vacía");
         const uploaded = await this.uploadPhoto(buffer, {
           mime: imageMessage.mimetype || "image/jpeg",
-          caption: rawText || `Asistencia · ${record.sender}`,
+          caption: rawText || `Asistencia · ${senderName || personKey}`,
           messageId,
         });
         this.stats.photosUploaded += 1;
         this.stats.lastError = null;
+        ensureRecord(false);
+        applySender();
         if (!record.items.some((item) => item.messageId === messageId)) record.items.push(uploaded);
         this.touch(record, timestampMs);
         changed = true;
@@ -373,16 +418,17 @@ export class AsistenciaReports {
           detail: maskChat(record.sender, senderJid),
           meta: { kind: "foto" },
         });
+        this.scheduleReaction(record);
       } catch (error) {
         this.stats.failed += 1;
         this.stats.lastError = error.message;
         this.recordLog({
           state: "fallida",
           messageId,
-          sender: record.sender,
+          sender: record?.sender || senderName,
           senderJid,
           senderNumber: personKey,
-          reportId: record.id,
+          reportId: record?.id || "",
           error: error.message,
         });
         this.onLog?.("warn", `No se pudo guardar la foto de asistencia: ${error.message}`);
@@ -640,7 +686,7 @@ export class AsistenciaReports {
       this.saveTimer = null;
       try {
         await mkdir(this.dataDir, { recursive: true });
-        const records = [...this.records.values()].map(({ pushing, pushPromise, ...rest }) => rest);
+        const records = [...this.records.values()].map(({ pushing, pushPromise, reactTimer, ...rest }) => rest);
         const temporary = `${this.queueFile}.${process.pid}.tmp`;
         await writeFile(temporary, `${JSON.stringify({ records }, null, 2)}\n`, "utf8");
         await rename(temporary, this.queueFile);
@@ -660,6 +706,7 @@ export class AsistenciaReports {
         if (!record?.id || String(record.day || "") < cutoff) continue;
         record.pushing = false;
         record.pushPromise = null;
+        record.reactTimer = null;
         this.records.set(record.id, record);
       }
     } catch (error) {

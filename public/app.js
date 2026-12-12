@@ -887,7 +887,7 @@ function renderAsistenciaStatus(asistencia) {
   $("asistenciaStatus").innerHTML = [
     ["Registros hoy", stats.records ?? 0],
     ["Entradas", stats.entries ?? 0],
-    ["Salidas", stats.exits ?? 0],
+    ["Fotos", stats.photos ?? 0],
     ["Pendientes", stats.pending ?? 0],
   ]
     .map(
@@ -909,7 +909,7 @@ function renderAsistenciaStatus(asistencia) {
       (record) =>
         `<div class="photo-batch">
           <strong>${escapeHtml(record.sender || "—")}</strong>
-          <small>+${escapeHtml(maskPhoneUi(record.number))} · entrada ${hora(record.entryAt)} · salida ${hora(record.exitAt)}</small>
+          <small>+${escapeHtml(maskPhoneUi(record.number))} · entrada ${hora(record.entryAt)}</small>
           <small>${record.photos} foto(s)${record.location ? " · ubicación" : ""}${record.dirty ? " · pendiente" : ""}</small>
         </div>`,
     )
