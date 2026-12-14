@@ -2965,6 +2965,20 @@ function bindEvents() {
   $("btnMentionDetectGroups").addEventListener("click", loadMentionGroups);
   $("btnMentionKnowledgeAdd").addEventListener("click", addMentionKnowledge);
 
+  $("btnTestMentionAi").addEventListener("click", async () => {
+    const output = $("mentionAiTestResult");
+    output.classList.remove("hidden");
+    output.textContent = "Probando el módulo (Gemini)…";
+    try {
+      const data = await api("/api/ai-mentions/test", { method: "POST", body: "{}" });
+      output.textContent = data.ok
+        ? `OK — respondió desde: ${data.source}\n${data.text || ""}`
+        : `Error: ${data.error || "sin detalle"}`;
+    } catch (error) {
+      output.textContent = `Error: ${error.message}`;
+    }
+  });
+
   $("aiTestForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const prompt = $("aiTestPrompt").value.trim();
@@ -2984,7 +2998,9 @@ function bindEvents() {
         data.metrics.evalCount
       } tokens · ${data.metrics.totalMs} ms`;
     } catch (error) {
-      output.textContent = `Error: ${error.message}`;
+      output.textContent = /fetch failed/i.test(error.message)
+        ? `Error: ${error.message}\n\nEste botón prueba la IA local (Ollama en 127.0.0.1:11434) y no está corriendo. Inicia Ollama en Termux con: ollama serve. Para probar el módulo de etiquetas usa «Probar el módulo» en la tarjeta de arriba.`
+        : `Error: ${error.message}`;
     }
   });
 

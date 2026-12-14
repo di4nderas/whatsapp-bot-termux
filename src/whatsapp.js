@@ -1142,6 +1142,16 @@ export class WhatsAppBot extends EventEmitter {
             detail: `${maskChat(name, jid)} · ${result.citations?.length || 0} fuente(s)`,
             meta: { source: result.source },
           });
+        } else if (result?.error) {
+          this.activity?.add({
+            type: "ai",
+            stage: "ai-mentions",
+            level: "warn",
+            title: "Etiqueta sin responder (Gemini)",
+            detail: `${maskChat(name, jid)} · ${String(result.error).slice(0, 140)}`,
+            meta: { source: "error" },
+          });
+          this.emitLog("warn", `Etiqueta sin responder: ${result.error}`);
         }
       } catch (error) {
         this.logger.warn(`Respuestas al etiquetar: ${error.message}`);
@@ -1248,23 +1258,38 @@ export class WhatsAppBot extends EventEmitter {
   }
 
   isMentioned(message, text) {
+    // Desenvuelve efímeros/vista única: la mención puede venir dentro.
+    const content = unwrapMessage(message?.message) || message?.message;
     const contextInfo =
-      message?.message?.extendedTextMessage?.contextInfo ||
-      message?.message?.imageMessage?.contextInfo ||
-      message?.message?.videoMessage?.contextInfo;
+      content?.extendedTextMessage?.contextInfo ||
+      content?.imageMessage?.contextInfo ||
+      content?.videoMessage?.contextInfo ||
+      content?.documentMessage?.contextInfo ||
+      content?.locationMessage?.contextInfo;
     const mentioned = contextInfo?.mentionedJid || [];
-    const selfNumber = this.me?.id ? bareJid(this.me.id).split("@")[0] : "";
-    if (!selfNumber) return false;
+
+    // El bot puede ser etiquetado por su número (PN) o por su LID según el
+    // cliente de quien etiqueta; se aceptan ambos identificadores.
+    const candidates = new Set();
+    const addCandidate = (value) => {
+      const user = String(value || "").split("@")[0].split(":")[0];
+      if (user) candidates.add(user);
+    };
+    addCandidate(this.me?.id);
+    addCandidate(this.me?.lid);
+    addCandidate(this.socket?.user?.id);
+    addCandidate(this.socket?.user?.lid);
+    if (!candidates.size) return false;
 
     if (
       mentioned.some((jid) => {
         const user = String(jid).split("@")[0].split(":")[0];
-        return user === selfNumber;
+        return candidates.has(user);
       })
     ) {
       return true;
     }
-    return new RegExp(`@${selfNumber}\\b`).test(text);
+    return [...candidates].some((number) => new RegExp(`@${number}\\b`).test(text));
   }
 
   async sendPresence(jid, type) {

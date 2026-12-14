@@ -415,6 +415,10 @@ export function createServer({
     });
   });
 
+  app.post("/api/ai-mentions/test", async (_request, response) => {
+    response.json(await bot.aiResponder.test());
+  });
+
   app.post("/api/ai/test", async (request, response) => {
     const prompt = String(request.body?.prompt ?? "").trim();
     if (!prompt) throw new TypeError("Escribe una pregunta para probar el modelo");

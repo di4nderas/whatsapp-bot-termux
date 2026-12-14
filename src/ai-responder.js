@@ -169,15 +169,22 @@ export class AiResponder {
     };
     if (useSearch) body.tools = [{ google_search: {} }];
 
-    const response = await fetch(
-      `${GOOGLE_API}/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
-      },
-    );
+    let response;
+    try {
+      response = await fetch(
+        `${GOOGLE_API}/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+      );
+    } catch (error) {
+      const detail =
+        error?.cause?.code || error?.cause?.message || error?.name || error?.message || "error de red";
+      throw new Error(`No se pudo conectar con Gemini (${detail})`);
+    }
     const raw = await response.text();
     if (!response.ok) {
       throw new Error(`Gemini respondió ${response.status}: ${String(raw).slice(0, 200)}`);
@@ -213,7 +220,7 @@ export class AiResponder {
    * Devuelve { text, source: "group"|"web"|"none", citations } o `null`
    * cuando debe seguir el flujo normal (sin clave o fallo de la primera etapa).
    */
-  async answer({ jid, question, history = [], groupName = "" }) {
+  async answer({ jid, question, history = [], groupName = "", knowledgeOverride }) {
     if (!this.isEnabled()) return null;
     if (!this.apiKey()) {
       this.warnMissingKey();
@@ -225,7 +232,12 @@ export class AiResponder {
     const options = this.options;
     const groupLabel = String(groupName || "el grupo").trim() || "el grupo";
 
-    const knowledge = options.useKnowledge === false ? "" : this.knowledgeFor(jid);
+    const knowledge =
+      knowledgeOverride !== undefined
+        ? String(knowledgeOverride || "")
+        : options.useKnowledge === false
+          ? ""
+          : this.knowledgeFor(jid);
     const selected = options.useHistory === false
       ? []
       : selectHistoryMessages(history, clean, options.historyMessages ?? 40);
@@ -251,7 +263,7 @@ export class AiResponder {
       first = await this.generate({ prompt: groupPrompt, useSearch: false });
     } catch (error) {
       this.logger?.warn?.(`Respuestas al etiquetar: ${error.message}`);
-      return null;
+      return { text: null, source: "error", error: error.message, citations: [] };
     }
     if (first.text && !isNotFound(first.text)) {
       return { text: first.text, source: "group", citations: [] };
@@ -287,5 +299,60 @@ export class AiResponder {
       text = `${text}\n\nFuentes:\n${sources}`;
     }
     return { text, source: "web", citations: second.citations };
+  }
+
+  /**
+   * Diagnóstico para el botón «Probar el módulo»: verifica interruptor,
+   * clave, modelo y conexión con Gemini, y responde una pregunta de ejemplo
+   * usando la primera base de conocimiento configurada (si hay).
+   */
+  async test() {
+    const model =
+      String(this.config?.resguardos?.googleModel || "").trim() || "gemini-3.5-flash-lite";
+    const base = {
+      enabled: this.isEnabled(),
+      hasKey: Boolean(this.apiKey()),
+      model,
+    };
+    if (!base.enabled) {
+      return { ...base, ok: false, error: "El módulo está apagado. Actívalo y pulsa Guardar IA." };
+    }
+    if (!base.hasKey) {
+      return {
+        ...base,
+        ok: false,
+        error: "Falta la API key de Google. Pégala en la pestaña Resguardos (IA de Google) y guarda.",
+      };
+    }
+
+    let ping;
+    try {
+      ping = await this.generate({ prompt: "Responde solo la palabra: OK", useSearch: false });
+    } catch (error) {
+      return { ...base, ok: false, error: error.message };
+    }
+    if (!ping.text) {
+      return { ...base, ok: false, error: "Gemini respondió vacío. Revisa el modelo configurado." };
+    }
+
+    const sample = (Array.isArray(this.config?.groupKnowledge) ? this.config.groupKnowledge : [])[0];
+    const out = await this.answer({
+      jid: sample?.jid || "test@g.us",
+      question: "¿Qué placa está autorizada y en qué horario?",
+      history: [
+        {
+          text: "La placa autorizada es BM8714, con horario de 8 a 22.",
+          sender: "Prueba",
+          fromMe: false,
+          timestamp: Date.now() / 1000,
+        },
+      ],
+      groupName: sample?.label || "Grupo de prueba",
+      knowledgeOverride: sample?.text || "",
+    });
+    if (!out?.text) {
+      return { ...base, ok: false, error: out?.error || "Sin respuesta. Revisa el registro (Log)." };
+    }
+    return { ...base, ok: true, ping: ping.text.slice(0, 40), source: out.source, text: out.text };
   }
 }
