@@ -47,6 +47,12 @@ export function phoneFromJid(jid) {
   return /^\d+$/.test(user) ? `+${user}` : "";
 }
 
+function stripAccentsText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
 function isGroupJid(jid) {
   return String(jid).endsWith("@g.us");
 }
@@ -1028,7 +1034,22 @@ export class WhatsAppBot extends EventEmitter {
 
     // En el grupo de fotos/resguardos el bot no responde nada.
     if (isPhotoGroup || isResguardoGroup) {
-      this.emitLog("debug", `Mensaje ignorado en grupo de archivo/resguardos: ${chatName || jid}`);
+      if (this.aiResponder.isEnabled() && text && this.isMentioned(message, text)) {
+        this.activity?.add({
+          type: "ai",
+          stage: "ai-mentions",
+          level: "warn",
+          title: "Etiqueta en grupo de archivo",
+          detail: `${maskChat(chatName, jid)} · Resguardos/Fotos no responde por diseño`,
+          meta: { source: "archive-group" },
+        });
+        this.emitLog(
+          "warn",
+          "Etiqueta ignorada: este grupo es de Resguardos/Fotos y el bot no responde ahí por diseño",
+        );
+      } else {
+        this.emitLog("debug", `Mensaje ignorado en grupo de archivo/resguardos: ${chatName || jid}`);
+      }
       return;
     }
 
@@ -1050,7 +1071,15 @@ export class WhatsAppBot extends EventEmitter {
     const debounce = Math.max(0, Number(this.config.channel?.debounceMs ?? 1200));
     let batch = this.debounces.get(jid);
     if (!batch) {
-      batch = { jid, texts: [], count: 0, pushName: "", lastMessage: null, timer: null };
+      batch = {
+        jid,
+        texts: [],
+        count: 0,
+        pushName: "",
+        lastMessage: null,
+        mentioned: false,
+        timer: null,
+      };
       this.debounces.set(jid, batch);
     }
 
@@ -1058,6 +1087,8 @@ export class WhatsAppBot extends EventEmitter {
     batch.count += 1;
     batch.pushName = pushName || batch.pushName;
     batch.lastMessage = message;
+    // La etiqueta puede venir en cualquier mensaje del lote, no solo el último.
+    batch.mentioned = batch.mentioned || this.isMentioned(message, text);
     if (batch.timer) clearTimeout(batch.timer);
 
     batch.timer = setTimeout(() => {
@@ -1083,11 +1114,41 @@ export class WhatsAppBot extends EventEmitter {
       this.emitLog("debug", `Chat ignorado por configuración: ${jid}`);
       return;
     }
-    const mentioned = isGroup ? this.isMentioned(batch.lastMessage, text) : false;
-    if (isGroup && !config.channel.replyToGroups) return;
+    const mentioned = isGroup
+      ? Boolean(batch.mentioned) || this.isMentioned(batch.lastMessage, text)
+      : false;
+    const mentionModule = isGroup && mentioned && this.aiResponder.isEnabled();
+    // Una etiqueta explícita al módulo activo se responde aunque la respuesta
+    // general en grupos esté apagada (la etiqueta es la autorización). El resto
+    // de compuertas (acceso, horario de silencio) se siguen respetando.
+    if (isGroup && !config.channel.replyToGroups && !mentionModule) {
+      if (mentioned) {
+        this.activity?.add({
+          type: "ai",
+          stage: "ai-mentions",
+          level: "warn",
+          title: "Etiqueta ignorada",
+          detail: `${maskChat(this.chatStore.nameFor(jid), jid)} · Activa «Responder en grupos» en Ajustes`,
+          meta: { source: "groups-off" },
+        });
+      }
+      return;
+    }
     if (!isGroup && !config.channel.replyToDirect) return;
     if (isGroup && config.channel.groupsRequireMention && !mentioned) {
+      if (this.aiResponder.isEnabled() && text.includes("@")) {
+        this.emitLog(
+          "debug",
+          `Posible etiqueta no reconocida (${jid}): mencionadas=${this.mentionedJidsIn(batch.lastMessage).join(",") || "ninguna"}; ids del bot=${this.selfMentionIds().join(",") || "ninguno"}`,
+        );
+      }
       return;
+    }
+    if (isGroup && this.aiResponder.isEnabled() && !mentioned && text.includes("@")) {
+      this.emitLog(
+        "debug",
+        `Posible etiqueta no reconocida (${jid}): mencionadas=${this.mentionedJidsIn(batch.lastMessage).join(",") || "ninguna"}; ids del bot=${this.selfMentionIds().join(",") || "ninguno"}`,
+      );
     }
     if (inQuietHours(config.channel.quietHours)) {
       this.emitLog("debug", "Horario de silencio activo: no se responde");
@@ -1257,19 +1318,8 @@ export class WhatsAppBot extends EventEmitter {
     return allowed.length === 0 || matchesList(allowed, jid);
   }
 
-  isMentioned(message, text) {
-    // Desenvuelve efímeros/vista única: la mención puede venir dentro.
-    const content = unwrapMessage(message?.message) || message?.message;
-    const contextInfo =
-      content?.extendedTextMessage?.contextInfo ||
-      content?.imageMessage?.contextInfo ||
-      content?.videoMessage?.contextInfo ||
-      content?.documentMessage?.contextInfo ||
-      content?.locationMessage?.contextInfo;
-    const mentioned = contextInfo?.mentionedJid || [];
-
-    // El bot puede ser etiquetado por su número (PN) o por su LID según el
-    // cliente de quien etiqueta; se aceptan ambos identificadores.
+  /** Identificadores propios aceptados en una etiqueta: número (PN) y LID. */
+  selfMentionIds() {
     const candidates = new Set();
     const addCandidate = (value) => {
       const user = String(value || "").split("@")[0].split(":")[0];
@@ -1279,7 +1329,24 @@ export class WhatsAppBot extends EventEmitter {
     addCandidate(this.me?.lid);
     addCandidate(this.socket?.user?.id);
     addCandidate(this.socket?.user?.lid);
-    if (!candidates.size) return false;
+    return [...candidates];
+  }
+
+  /** mentionedJid declarados en un mensaje (desenvolviendo efímeros). */
+  mentionedJidsIn(message) {
+    const content = unwrapMessage(message?.message) || message?.message;
+    const contextInfo =
+      content?.extendedTextMessage?.contextInfo ||
+      content?.imageMessage?.contextInfo ||
+      content?.videoMessage?.contextInfo ||
+      content?.documentMessage?.contextInfo ||
+      content?.locationMessage?.contextInfo;
+    return Array.isArray(contextInfo?.mentionedJid) ? contextInfo.mentionedJid : [];
+  }
+
+  isMentioned(message, text) {
+    const candidates = new Set(this.selfMentionIds());
+    const mentioned = this.mentionedJidsIn(message);
 
     if (
       mentioned.some((jid) => {
@@ -1289,7 +1356,18 @@ export class WhatsAppBot extends EventEmitter {
     ) {
       return true;
     }
-    return [...candidates].some((number) => new RegExp(`@${number}\\b`).test(text));
+    if ([...candidates].some((number) => new RegExp(`@${number}\\b`).test(text))) {
+      return true;
+    }
+
+    // Etiqueta escrita con el nombre visible del bot, sin seleccionar al
+    // participante (sin mentionedJid ni número en el texto).
+    const haystack = stripAccentsText(text).toLowerCase();
+    for (const rawName of [this.me?.name, this.config?.botName]) {
+      const name = stripAccentsText(rawName).trim().toLowerCase().replace(/\s+/g, " ");
+      if (name && haystack.includes(`@${name}`)) return true;
+    }
+    return false;
   }
 
   async sendPresence(jid, type) {
