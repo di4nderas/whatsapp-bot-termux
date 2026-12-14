@@ -72,6 +72,7 @@ const state = {
   lastUpdate: null,
   activeChat: null,
   editingRule: null,
+  mentionKnowledge: [],
   linkMode: "qr",
   pairingLoading: false,
   previewUrl: null,
@@ -396,6 +397,20 @@ function renderConfig() {
   $("aiTimeoutMs").value = config.ai?.timeoutMs ?? 45000;
   $("aiOnlyWhenNoRule").checked = config.ai?.onlyWhenNoRule !== false;
 
+  $("mentionAiEnabled").checked = Boolean(config.aiMentions?.enabled);
+  $("mentionAiUseHistory").checked = config.aiMentions?.useHistory !== false;
+  $("mentionAiUseKnowledge").checked = config.aiMentions?.useKnowledge !== false;
+  $("mentionAiUseWeb").checked = config.aiMentions?.useWeb !== false;
+  $("mentionAiCiteSources").checked = config.aiMentions?.citeSources !== false;
+  $("mentionAiHistoryMessages").value = config.aiMentions?.historyMessages ?? 40;
+  state.mentionKnowledge = (config.groupKnowledge || []).map((item) => ({ ...item }));
+  renderMentionKnowledge();
+  const mentionBadge = $("mentionAiBadge");
+  if (mentionBadge) {
+    mentionBadge.textContent = config.aiMentions?.enabled ? "Activo" : "Apagado";
+    mentionBadge.className = `badge ${config.aiMentions?.enabled ? "ok" : ""}`;
+  }
+
   $("photosEnabled").checked = Boolean(config.photos?.enabled);
   $("photosGroup").value = config.photos?.group || "";
   $("photosBatchMinutes").value = config.photos?.batchMinutes ?? 3;
@@ -495,6 +510,20 @@ function collectConfig() {
       countryCode: $("schedulerCountry").value.replace(/\D/g, "").slice(0, 4),
     },
     ai: collectAi(),
+    aiMentions: {
+      ...(base.aiMentions || {}),
+      enabled: $("mentionAiEnabled").checked,
+      useHistory: $("mentionAiUseHistory").checked,
+      historyMessages: Number($("mentionAiHistoryMessages").value) || 40,
+      useKnowledge: $("mentionAiUseKnowledge").checked,
+      useWeb: $("mentionAiUseWeb").checked,
+      citeSources: $("mentionAiCiteSources").checked,
+    },
+    groupKnowledge: (state.mentionKnowledge || []).map((item) => ({
+      jid: item.jid || "",
+      label: item.label || "",
+      text: item.text || "",
+    })),
     photos: {
       ...(base.photos || {}),
       enabled: $("photosEnabled").checked,
@@ -1540,6 +1569,80 @@ async function copyText(text, message = "Copiado") {
     }
     area.remove();
   }
+}
+
+function renderMentionKnowledge() {
+  const list = $("mentionKnowledgeList");
+  if (!list) return;
+  const items = state.mentionKnowledge || [];
+  if (!items.length) {
+    list.innerHTML = '<p class="muted small">Sin conocimiento cargado todavía.</p>';
+    return;
+  }
+  list.innerHTML = items
+    .map(
+      (item, index) => `<div class="photo-batch">
+        <strong>${escapeHtml(item.label || item.jid)}</strong>
+        <small>${escapeHtml(item.jid)}</small>
+        <small>${escapeHtml((item.text || "").slice(0, 140))}${item.text?.length > 140 ? "…" : ""}</small>
+        <button class="btn small" type="button" data-knowledge-delete="${index}">Quitar</button>
+      </div>`,
+    )
+    .join("");
+  for (const button of list.querySelectorAll("[data-knowledge-delete]")) {
+    button.addEventListener("click", () => {
+      state.mentionKnowledge.splice(Number(button.dataset.knowledgeDelete), 1);
+      renderMentionKnowledge();
+      toast("Conocimiento quitado (pulsa Guardar IA para aplicar)", "ok");
+    });
+  }
+}
+
+async function loadMentionGroups() {
+  try {
+    const data = await api("/api/groups");
+    const groups = data.groups || [];
+    const datalist = $("mentionGroups");
+    datalist.innerHTML = "";
+    for (const group of groups) {
+      const option = document.createElement("option");
+      option.value = group.id;
+      option.label = group.name;
+      datalist.appendChild(option);
+    }
+    toast(
+      groups.length
+        ? `${groups.length} grupo(s) cargados en la lista`
+        : "No se encontraron grupos. ¿WhatsApp está conectado?",
+      groups.length ? "ok" : "error",
+    );
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function addMentionKnowledge() {
+  const jid = $("mentionKnowledgeJid").value.trim();
+  const text = $("mentionKnowledgeText").value.trim();
+  if (!jid || !text) {
+    toast("Elige el grupo y escribe el conocimiento", "error");
+    return;
+  }
+  let label = "";
+  for (const option of $("mentionGroups").options || []) {
+    if (option.value === jid) {
+      label = option.label || "";
+      break;
+    }
+  }
+  state.mentionKnowledge = state.mentionKnowledge || [];
+  const entry = { jid, label, text };
+  const existing = state.mentionKnowledge.findIndex((item) => item.jid === jid);
+  if (existing >= 0) state.mentionKnowledge[existing] = entry;
+  else state.mentionKnowledge.push(entry);
+  renderMentionKnowledge();
+  $("mentionKnowledgeText").value = "";
+  toast("Conocimiento guardado en la lista (pulsa Guardar IA para aplicar)", "ok");
 }
 
 async function loadPhotoGroups() {
@@ -2836,6 +2939,9 @@ function bindEvents() {
       toast(error.message, "error");
     }
   });
+
+  $("btnMentionDetectGroups").addEventListener("click", loadMentionGroups);
+  $("btnMentionKnowledgeAdd").addEventListener("click", addMentionKnowledge);
 
   $("aiTestForm").addEventListener("submit", async (event) => {
     event.preventDefault();

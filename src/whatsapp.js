@@ -11,6 +11,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
 import { maskChat, maskPhone } from "./activity.js";
+import { AiResponder } from "./ai-responder.js";
 import { createLogger } from "./logger.js";
 import { PhotoArchive } from "./photo-archive.js";
 import { ResguardoReports } from "./resguardo-reports.js";
@@ -183,6 +184,7 @@ export class WhatsAppBot extends EventEmitter {
       resolveGroupName: (jid) => this.resolveGroupName(jid),
       onLog: (level, message) => this.emitLog(level, message),
     });
+    this.aiResponder = new AiResponder({ config, logger });
     this.asistencia = new AsistenciaReports({
       config,
       logger,
@@ -206,6 +208,7 @@ export class WhatsAppBot extends EventEmitter {
     this.photoArchive.setConfig(config);
     this.resguardoReports.setConfig(config);
     this.asistencia.setConfig(config);
+    this.aiResponder.setConfig(config);
   }
 
   hasSession() {
@@ -1080,9 +1083,10 @@ export class WhatsAppBot extends EventEmitter {
       this.emitLog("debug", `Chat ignorado por configuración: ${jid}`);
       return;
     }
+    const mentioned = isGroup ? this.isMentioned(batch.lastMessage, text) : false;
     if (isGroup && !config.channel.replyToGroups) return;
     if (!isGroup && !config.channel.replyToDirect) return;
-    if (isGroup && config.channel.groupsRequireMention && !this.isMentioned(batch.lastMessage, text)) {
+    if (isGroup && config.channel.groupsRequireMention && !mentioned) {
       return;
     }
     if (inQuietHours(config.channel.quietHours)) {
@@ -1101,7 +1105,50 @@ export class WhatsAppBot extends EventEmitter {
 
     if (ruleFirst) {
       reply = applyTemplate(rule.response, { name, text });
-    } else if (config.ai?.enabled) {
+    }
+
+    // Etiqueta en grupo: primero la información del grupo (historial y base
+    // de conocimiento) y, si no alcanza, internet. Las reglas ya tuvieron su
+    // oportunidad arriba; si el módulo no sabe o no hay clave, sigue el flujo
+    // normal de IA local.
+    if (!reply && mentioned && this.aiResponder.isEnabled()) {
+      try {
+        if (config.channel.typingIndicator) await this.sendPresence(jid, "composing");
+        const result = await this.aiResponder.answer({
+          jid,
+          question: text,
+          history: this.historyFor(jid, batch.count),
+          groupName: name,
+        });
+        if (result?.text) {
+          reply = result.text;
+          source =
+            result.source === "web"
+              ? "ai-web"
+              : result.source === "group"
+                ? "ai-group"
+                : "ai-none";
+          if (result.source !== "none") this.stats.aiReplies += 1;
+          this.activity?.add({
+            type: "ai",
+            stage: "ai-mentions",
+            level: result.source === "none" ? "info" : "ok",
+            title:
+              result.source === "web"
+                ? "Etiqueta respondida con internet"
+                : result.source === "group"
+                  ? "Etiqueta respondida desde el grupo"
+                  : "Etiqueta sin datos",
+            detail: `${maskChat(name, jid)} · ${result.citations?.length || 0} fuente(s)`,
+            meta: { source: result.source },
+          });
+        }
+      } catch (error) {
+        this.logger.warn(`Respuestas al etiquetar: ${error.message}`);
+      }
+    }
+
+    if (!reply && config.ai?.enabled) {
       try {
         if (config.channel.typingIndicator) await this.sendPresence(jid, "composing");
         const result = await this.ai.reply({
@@ -1143,7 +1190,7 @@ export class WhatsAppBot extends EventEmitter {
         reply = applyTemplate(rule.response, { name, text });
         source = "rule";
       }
-    } else if (rule) {
+    } else if (!reply && rule) {
       reply = applyTemplate(rule.response, { name, text });
     }
 
@@ -1153,7 +1200,18 @@ export class WhatsAppBot extends EventEmitter {
     }
     if (!reply) return;
 
-    const sourceLabel = source === "ai" ? "IA" : source === "rule" ? "Regla" : "Automática";
+    const sourceLabel =
+      source === "ai"
+        ? "IA"
+        : source === "ai-group"
+          ? "IA · grupo"
+          : source === "ai-web"
+            ? "IA · internet"
+            : source === "ai-none"
+              ? "IA · sin datos"
+              : source === "rule"
+                ? "Regla"
+                : "Automática";
     await this.sendText(jid, reply, { source });
     if (source === "rule" && rule) {
       this.activity?.add({

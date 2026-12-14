@@ -143,12 +143,32 @@ function normalizeRules(value, fallback) {
     .slice(0, 200);
 }
 
+function normalizeGroupKnowledge(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry) => isPlainObject(entry))
+    .map((entry) => {
+      let jid = asString(entry.jid, "", 240).trim();
+      if (!jid.includes("@") && /^\d{8,15}$/.test(jid.replace(/\D/g, ""))) {
+        jid = `${jid.replace(/\D/g, "")}@s.whatsapp.net`;
+      }
+      return {
+        jid,
+        label: asString(entry.label, "", 120).trim(),
+        text: asString(entry.text, "", 12000).trim(),
+      };
+    })
+    .filter((entry) => entry.jid && entry.text)
+    .slice(0, 100);
+}
+
 export function normalizeConfig(raw, defaults) {
   const merged = deepMerge(defaults, isPlainObject(raw) ? raw : {});
   const channel = merged.channel || {};
   const quietHours = channel.quietHours || {};
   const autoReply = merged.autoReply || {};
   const ai = merged.ai || {};
+  const aiMentions = merged.aiMentions || {};
   const access = merged.access || {};
   const photos = merged.photos || {};
   const resguardos = merged.resguardos || {};
@@ -191,6 +211,17 @@ export function normalizeConfig(raw, defaults) {
       disableThinking: asBoolean(ai.disableThinking, true),
       keepAlive: asString(ai.keepAlive, "30m", 20).trim() || "30m",
     },
+    aiMentions: {
+      enabled: asBoolean(aiMentions.enabled, false),
+      useHistory: asBoolean(aiMentions.useHistory, true),
+      historyMessages: Math.round(asNumber(aiMentions.historyMessages, 40, 0, 80)),
+      useKnowledge: asBoolean(aiMentions.useKnowledge, true),
+      useWeb: asBoolean(aiMentions.useWeb, true),
+      citeSources: asBoolean(aiMentions.citeSources, true),
+      maxOutputTokens: Math.round(asNumber(aiMentions.maxOutputTokens, 700, 128, 2048)),
+      timeoutMs: Math.round(asNumber(aiMentions.timeoutMs, 45000, 5000, 120000)),
+    },
+    groupKnowledge: normalizeGroupKnowledge(merged.groupKnowledge),
     access: {
       allowedChats: asStringList(access.allowedChats),
       blockedChats: asStringList(access.blockedChats),

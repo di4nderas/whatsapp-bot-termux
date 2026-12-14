@@ -48,6 +48,17 @@
     "disableThinking": true,
     "keepAlive": "30m"
   },
+  "aiMentions": {
+    "enabled": false,
+    "useHistory": true,
+    "historyMessages": 40,
+    "useKnowledge": true,
+    "useWeb": true,
+    "citeSources": true,
+    "maxOutputTokens": 700,
+    "timeoutMs": 45000
+  },
+  "groupKnowledge": [],
   "access": {
     "allowedChats": [],
     "blockedChats": [],

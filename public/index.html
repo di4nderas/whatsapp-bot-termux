@@ -420,6 +420,72 @@
           <button id="btnSaveAi" class="btn primary">Guardar IA</button>
         </div>
         <div class="card">
+          <div class="card-head">
+            <h2>Respuestas al etiquetar (Gemini)</h2>
+            <span id="mentionAiBadge" class="badge">—</span>
+          </div>
+          <p class="muted small">
+            Al etiquetar al bot en un grupo, responde primero con la información de ese
+            grupo (historial del chat y base de conocimiento cargada abajo). Si ahí no
+            está el dato, busca en internet y cita las fuentes. Usa la API key de
+            Google configurada en la pestaña Resguardos.
+          </p>
+          <label class="check">
+            <input id="mentionAiEnabled" type="checkbox" /> Activar respuestas al etiquetar
+          </label>
+          <div class="grid2">
+            <label class="check">
+              <input id="mentionAiUseHistory" type="checkbox" /> Usar historial del grupo
+            </label>
+            <label class="check">
+              <input id="mentionAiUseKnowledge" type="checkbox" /> Usar base de conocimiento
+            </label>
+            <label class="check">
+              <input id="mentionAiUseWeb" type="checkbox" /> Buscar en internet si falta
+            </label>
+            <label class="check">
+              <input id="mentionAiCiteSources" type="checkbox" /> Citar fuentes web
+            </label>
+          </div>
+          <label>
+            Mensajes de historial a considerar
+            <input id="mentionAiHistoryMessages" type="number" min="0" max="80" step="1" />
+          </label>
+          <h3 style="margin-top: 18px">Base de conocimiento por grupo</h3>
+          <p class="muted small">
+            Texto con los datos habituales de cada grupo (direcciones, contactos,
+            procedimientos…). Se guarda junto con el botón «Guardar IA».
+          </p>
+          <label>
+            Grupo de WhatsApp
+            <input
+              id="mentionKnowledgeJid"
+              list="mentionGroups"
+              placeholder="Código 1203630...@g.us"
+            />
+            <datalist id="mentionGroups"></datalist>
+          </label>
+          <div class="row gap wrap">
+            <button id="btnMentionDetectGroups" class="btn small" type="button">
+              Ver grupos detectados
+            </button>
+          </div>
+          <label>
+            Conocimiento del grupo
+            <textarea
+              id="mentionKnowledgeText"
+              rows="5"
+              placeholder="Ej.: La tienda de ÓVALO abre 8:00-22:00. Contacto: … Las placas autorizadas van en la hoja de Resguardos…"
+            ></textarea>
+          </label>
+          <div class="row gap wrap">
+            <button id="btnMentionKnowledgeAdd" class="btn primary small" type="button">
+              Guardar conocimiento del grupo
+            </button>
+          </div>
+          <div id="mentionKnowledgeList" class="photo-group-list"></div>
+        </div>
+        <div class="card">
           <h2>Probar el modelo</h2>
           <form id="aiTestForm" class="stack">
             <textarea id="aiTestPrompt" rows="2" placeholder="Escribe una pregunta…"></textarea>
