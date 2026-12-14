@@ -1599,6 +1599,8 @@ function renderMentionKnowledge() {
 }
 
 async function loadMentionGroups() {
+  const list = $("mentionGroupList");
+  if (list) list.innerHTML = '<p class="muted small">Buscando grupos…</p>';
   try {
     const data = await api("/api/groups");
     const groups = data.groups || [];
@@ -1610,13 +1612,33 @@ async function loadMentionGroups() {
       option.label = group.name;
       datalist.appendChild(option);
     }
-    toast(
-      groups.length
-        ? `${groups.length} grupo(s) cargados en la lista`
-        : "No se encontraron grupos. ¿WhatsApp está conectado?",
-      groups.length ? "ok" : "error",
-    );
+
+    if (list) {
+      if (!groups.length) {
+        list.innerHTML =
+          '<p class="muted small">No se encontraron grupos. Comprueba que WhatsApp esté conectado.</p>';
+        return;
+      }
+      list.innerHTML = groups
+        .map(
+          (group) => `<button class="photo-group" type="button" data-id="${escapeHtml(
+            group.id,
+          )}"><strong>${escapeHtml(group.name)}</strong><small>${escapeHtml(
+            group.id,
+          )} · ${escapeHtml(group.size)} miembros</small></button>`,
+        )
+        .join("");
+
+      for (const button of list.querySelectorAll("button[data-id]")) {
+        button.addEventListener("click", () => {
+          $("mentionKnowledgeJid").value = button.dataset.id;
+          const name = button.querySelector("strong")?.textContent || "";
+          toast(`Grupo seleccionado: ${name}`, "ok");
+        });
+      }
+    }
   } catch (error) {
+    if (list) list.innerHTML = "";
     toast(error.message, "error");
   }
 }
